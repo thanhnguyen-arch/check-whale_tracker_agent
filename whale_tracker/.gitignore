@@ -1,0 +1,15 @@
+# Secrets and local state: never commit
+.env
+.env.*
+!.env.example
+*.db
+*.db-wal
+*.db-shm
+*.db.bak
+
+venv/
+__pycache__/
+.pytest_cache/
+
+# Dashboard: its own isolated environment
+dashboard/.venv/

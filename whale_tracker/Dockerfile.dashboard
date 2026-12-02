@@ -1,0 +1,32 @@
+# Internal dashboard (Streamlit). Its own image because Streamlit needs a newer starlette/uvicorn than the API's
+# pinned FastAPI: the two must never share a Python environment.
+FROM python:3.12-slim
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    DATABASE_PATH=/data/whale_tracker.db
+
+WORKDIR /app
+
+COPY dashboard/requirements.txt dashboard/requirements.txt
+RUN pip install -r dashboard/requirements.txt
+
+# Only what the dashboard imports from the backend (a test keeps this list in step with the real imports)
+COPY config.py chains.py database.py ./
+COPY pipeline/__init__.py pipeline/token_meta.py pipeline/
+COPY dashboard/ dashboard/
+
+RUN useradd --create-home --uid 10001 app && mkdir -p /data && chown app:app /data
+USER app
+
+EXPOSE 8501
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=4)"
+
+# 0.0.0.0 is the address INSIDE the container; who can reach it from outside is decided by the port mapping
+# in docker-compose.yml (loopback by default: the dashboard has no login).
+CMD ["streamlit", "run", "dashboard/app.py", "--server.address", "0.0.0.0", "--server.port", "8501", \
+     "--server.headless", "true", "--browser.gatherUsageStats", "false"]

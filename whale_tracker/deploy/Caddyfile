@@ -1,0 +1,17 @@
+# HTTPS front door for the Alchemy webhook (certificate from Let's Encrypt, renewed automatically).
+# Only /webhook/* is forwarded. /metrics, /docs, /health and everything else stay unreachable from the internet.
+# DOMAIN comes from .env (an A record must already point it at this server; ports 80 and 443 must be open).
+{$DOMAIN} {
+	encode zstd gzip
+
+	handle /webhook/* {
+		request_body {
+			max_size 2MB
+		}
+		reverse_proxy bot_backend:8000
+	}
+
+	handle {
+		respond "Not found" 404
+	}
+}

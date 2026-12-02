@@ -1,0 +1,92 @@
+# Two services, one .env, one database:
+#   bot_backend  FastAPI + Alchemy webhooks + Telegram bot + background workers   (Dockerfile)
+#   dashboard    Streamlit internal dashboard                                      (Dockerfile.dashboard)
+# Both read the SAME .env (so the same DATABASE_URL: Supabase) and run from different images because their
+# Python dependencies conflict. No Postgres container: with DATABASE_URL set they use Supabase (hosted); without
+# it both fall back to the SQLite file on the shared volume.
+services:
+  bot_backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: whale-tracker-backend:latest
+    container_name: whale-tracker-backend
+    restart: unless-stopped
+    env_file: .env                          # secrets stay out of the image
+    environment:
+      DATABASE_PATH: /data/whale_tracker.db # SQLite fallback on the volume; ignored when DATABASE_URL is set
+    ports:
+      - "127.0.0.1:8000:8000"               # loopback only: Alchemy reaches it through your tunnel / HTTPS reverse proxy
+    volumes:
+      - whale_data:/data
+    stop_grace_period: 20s
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: Dockerfile.dashboard
+    image: whale-tracker-dashboard:latest
+    container_name: whale-tracker-dashboard
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_PATH: /data/whale_tracker.db
+      DASHBOARD_METRICS_URL: http://bot_backend:8000/metrics   # service-to-service, inside the compose network
+    ports:
+      # NO LOGIN on this page and it can read everything in the database. Default: reachable from this machine only
+      # (http://localhost:8501; on a VPS use an SSH tunnel). To publish it on the network deliberately, set
+      # DASHBOARD_BIND=0.0.0.0 in .env and put a firewall or an authenticating proxy in front.
+      - "${DASHBOARD_BIND:-127.0.0.1}:${DASHBOARD_PORT:-8501}:8501"
+    volumes:
+      - whale_data:/data                    # only used in SQLite mode; the dashboard never writes
+
+  # OPTIONAL mempool listener (Alchemy WebSocket -> ping-pong filter -> Redis):  docker compose --profile mempool up -d
+  redis:
+    profiles: ["mempool"]
+    image: redis:7.4-alpine
+    container_name: whale-tracker-redis
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]   # pub/sub only: nothing to persist
+    # no ports: reachable only inside the compose network
+
+  mempool_listener:
+    profiles: ["mempool"]
+    image: whale-tracker-backend:latest     # same image as bot_backend (build that first)
+    container_name: whale-tracker-mempool
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      REDIS_URL: redis://redis:6379/0
+      DATABASE_PATH: /data/whale_tracker.db
+    command: ["python", "-m", "mempool.stream"]
+    healthcheck:
+      disable: true                         # the image's check probes :8000, which this process does not serve
+    volumes:
+      - whale_data:/data
+    depends_on:
+      - redis
+      - bot_backend
+
+  # OPTIONAL public HTTPS entry for Alchemy on a VPS:  docker compose --profile proxy up -d
+  # (set DOMAIN=your.domain in .env first). Without the profile nothing here starts.
+  caddy:
+    profiles: ["proxy"]
+    image: caddy:2.8-alpine
+    container_name: whale-tracker-proxy
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data                    # keeps the issued certificates across restarts
+      - caddy_config:/config
+    depends_on:
+      - bot_backend
+
+volumes:
+  whale_data:
+  caddy_data:
+  caddy_config:

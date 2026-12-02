@@ -1,0 +1,3 @@
+# For running the dashboard's own tests: dashboard/.venv/bin/pip install -r dashboard/requirements-dev.txt
+-r requirements.txt
+pytest==7.4.0

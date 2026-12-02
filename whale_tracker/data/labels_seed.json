@@ -1,0 +1,14 @@
+{
+  "0x1111111254fb6c44bac0bed2854e76f90643097d": {"type": "router", "name": "1inch Router"},
+  "0x68b3465833fb72a70ecdf485e0e4c7bd8665fc45": {"type": "router", "name": "Uniswap V3 Router 2"},
+  "0xe592427a0aece92de3edee1f18e0157c05861564": {"type": "router", "name": "Uniswap V3 Router 1"},
+  "0xc873fecbd354f5a56e00e710b90ef4201db2448d": {"type": "router", "name": "Camelot Router"},
+  "0xabbc5f99639c9b6bcb58544ddf04efa6802f4064": {"type": "router", "name": "GMX Router"},
+  "0x68b3465833fb72B5A828cCEEF245969753B0bD02": "router",
+  "0x7a250d5630b4cf539739df2c5dacb4c659f2488d": "router",
+  "0xef1c6e67703c7bd7107eed8303fbe6ec2554bf6b": "router",
+  "0x881d40237659c96fa4ea5f23b751fc6d06eb0c5f": "exchange",
+  "0x2222222222222222222222222222222222222222": "exchange",
+  "0x6cc5f688917506a8661c72f670ad268aad50c2f0": "bridge",
+  "0xd3d4ba2c16f1e58d79bc3dfb11d4f3b9b0b5c5e5": "bridge"
+}
