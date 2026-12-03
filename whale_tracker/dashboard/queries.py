@@ -6,12 +6,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-import config  # noqa: E402
-from chains import chain_tag  # noqa: E402
-from database import Database, as_utc  # noqa: E402
-from pipeline.token_meta import get_token_info  # noqa: E402
+from whale_tracker.core import config  # noqa: E402
+from whale_tracker.core.chains import chain_tag  # noqa: E402
+from whale_tracker.db import Database, as_utc  # noqa: E402
+from whale_tracker.pipeline.token_meta import get_token_info  # noqa: E402
 
 FEED_LIMIT = 50
 

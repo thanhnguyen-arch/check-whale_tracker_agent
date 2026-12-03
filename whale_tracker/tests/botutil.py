@@ -1,5 +1,5 @@
 """Helpers for driving Telegram handlers in tests."""
-import telegram_bot
+from whale_tracker.bot import telegram_bot
 
 
 async def call(handler, update, context):

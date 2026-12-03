@@ -1,20 +1,86 @@
-"""Configuration loader for Whale Tracker"""
-import os
+"""Configuration loader for Whale Tracker.
+
+All sensitive credentials (database URLs/passwords, Alchemy keys, Telegram tokens, API keys)
+are loaded strictly from environment variables via `os.getenv` with no hardcoded secret fallbacks.
+"""
 import json
-from typing import Dict
+import os
+from pathlib import Path
+from typing import Dict, Optional
+from urllib.parse import quote_plus
 from dotenv import load_dotenv
 
-import chains
+from whale_tracker.core import chains
 
 load_dotenv()
+load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
-# Telegram
-TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN") or os.getenv("TELEGRAM_BOT_TOKEN", "")
-ALLOWED_CHAT_IDS = [int(x.strip()) for x in os.getenv("ALLOWED_CHAT_IDS", "").split(",") if x.strip()]
+_PLACEHOLDER_PREFIXES = ("your_",)
+_PLACEHOLDER_SUFFIXES = ("_here",)
+_PLACEHOLDER_SUBSTRINGS = ("[your-", "<password>", "<project-ref>", "changeme")
 
-# Alchemy (per-chain webhooks)
+
+def _missing(value: Optional[str]) -> bool:
+    """True when empty or an unedited placeholder copied from .env.example."""
+    if not value:
+        return True
+    stripped = value.strip()
+    if not stripped:
+        return True
+    lower = stripped.lower()
+    return (
+        lower.startswith(_PLACEHOLDER_PREFIXES)
+        or lower.endswith(_PLACEHOLDER_SUFFIXES)
+        or any(tok in lower for tok in _PLACEHOLDER_SUBSTRINGS)
+    )
+
+
+def _env_raw(*names: str) -> str:
+    """Return the first non-empty environment variable value among `names`, or '' (never a hardcoded secret)."""
+    for name in names:
+        val = os.getenv(name)
+        if val is not None and val.strip():
+            return val.strip()
+    return ""
+
+
+def _env_optional_secret(*names: str) -> str:
+    """Load an optional secret strictly from environment variables, ignoring `.env.example` placeholders."""
+    val = _env_raw(*names)
+    return "" if _missing(val) else val
+
+
+def _build_database_url_from_env() -> str:
+    """Load DATABASE_URL strictly from env, or assemble it from discrete DB_* env vars if all are set."""
+    direct = _env_raw("DATABASE_URL")
+    if direct:
+        return direct
+    db_host = _env_raw("DB_HOST")
+    db_user = _env_raw("DB_USER")
+    db_password = os.getenv("DB_PASSWORD")
+    db_name = _env_raw("DB_NAME")
+    if db_host and db_user and db_password and db_name:
+        db_port = _env_raw("DB_PORT") or "5432"
+        return f"postgresql://{quote_plus(db_user)}:{quote_plus(db_password)}@{db_host}:{db_port}/{db_name}"
+    return ""
+
+
+def require_secret(*names: str) -> str:
+    """Strictly fetch a required secret from environment variables, raising RuntimeError if unset or placeholder."""
+    val = _env_raw(*names)
+    if _missing(val):
+        joined = " / ".join(names)
+        raise RuntimeError(f"Required secret environment variable ({joined}) is not configured")
+    return val
+
+
+# Telegram (strictly from env, no hardcoded token fallback)
+TELEGRAM_TOKEN = _env_raw("TELEGRAM_TOKEN", "TELEGRAM_BOT_TOKEN")
+ALLOWED_CHAT_IDS = [int(x.strip()) for x in (os.getenv("ALLOWED_CHAT_IDS") or "").split(",") if x.strip()]
+
+# Alchemy (per-chain webhooks + signing key, strictly from env)
 # Format: WEBHOOKS_JSON='{"ethereum":{"id":"wh_xxx","signing_key":"whsk_xxx"},"arbitrum":{...}}'
-WEBHOOKS_JSON = os.getenv("WEBHOOKS_JSON", "{}")
+WEBHOOKS_JSON = os.getenv("WEBHOOKS_JSON") or "{}"
 _WEBHOOKS_ERROR = None        # WEBHOOKS_JSON is not parseable JSON
 _WEBHOOKS_SHAPE_ERROR = None  # ... or is JSON of the wrong shape
 try:
@@ -27,24 +93,25 @@ else:
         _WEBHOOKS_SHAPE_ERROR = f'expected an object {{"chain": {{"id": ..., "signing_key": ...}}}}, got {type(WEBHOOKS).__name__}'
         WEBHOOKS = {}
 
-ALCHEMY_API_KEY = os.getenv("ALCHEMY_API_KEY", "")
-ALCHEMY_AUTH_TOKEN = os.getenv("ALCHEMY_AUTH_TOKEN", "")
+ALCHEMY_SIGNING_KEY = _env_optional_secret("ALCHEMY_SIGNING_KEY", "ALCHEMY_WEBHOOK_SIGNING_KEY")
+ALCHEMY_API_KEY = _env_raw("ALCHEMY_API_KEY")
+ALCHEMY_AUTH_TOKEN = _env_raw("ALCHEMY_AUTH_TOKEN")
 # Optional explicit JSON-RPC endpoint (used by scripts/live_shadow_test.py); the app itself
 # builds per-chain Alchemy URLs from ALCHEMY_API_KEY.
-RPC_URL = os.getenv("RPC_URL", "")
+RPC_URL = _env_raw("RPC_URL")
 
-# OpenAI (optional for MVP)
-OPENAI_API_KEY = os.getenv("OPENAI_API_KEY", "")
+# OpenAI (optional for MVP; strictly from env)
+OPENAI_API_KEY = _env_optional_secret("OPENAI_API_KEY")
 
 # LLM Configuration
-LLM_MODEL = os.getenv("LLM_MODEL", "gpt-4o-mini")
-LLM_TIMEOUT = int(os.getenv("LLM_TIMEOUT", "10"))
+LLM_MODEL = os.getenv("LLM_MODEL") or "gpt-4o-mini"
+LLM_TIMEOUT = int(os.getenv("LLM_TIMEOUT") or "10")
 
 # Database
 # PostgreSQL/Supabase URL (postgresql://... is switched to the asyncpg driver automatically).
 # Empty -> fall back to the local SQLite file at DATABASE_PATH.
-DATABASE_URL = os.getenv("DATABASE_URL", "")
-DATABASE_PATH = os.getenv("DATABASE_PATH", "whale_tracker.db")
+DATABASE_URL = _build_database_url_from_env()
+DATABASE_PATH = os.getenv("DATABASE_PATH") or "whale_tracker.db"
 
 # Server
 WEBHOOK_PORT = int(os.getenv("WEBHOOK_PORT", "8000"))
@@ -91,7 +158,7 @@ REPORT_WIN_THRESHOLD_PCT = float(os.getenv("REPORT_WIN_THRESHOLD_PCT", "1.0"))
 # Block-explorer history backfill, run when a wallet is added with /add. Etherscan API V2 is one endpoint and one key
 # for all its chains (selected with `chainid`); the old per-chain Etherscan/Arbiscan/BscScan V1 APIs are deprecated.
 # NOTE: Etherscan's free plan does not cover every chain (BNB Smart Chain currently needs a paid plan).
-ETHERSCAN_API_KEY = os.getenv("ETHERSCAN_API_KEY", "")
+ETHERSCAN_API_KEY = _env_optional_secret("ETHERSCAN_API_KEY")
 EXPLORER_API_URL = os.getenv("EXPLORER_API_URL", "https://api.etherscan.io/v2/api")
 EXPLORER_CALLS_PER_SECOND = float(os.getenv("EXPLORER_CALLS_PER_SECOND", "3"))   # free tier allows 3/s
 BACKFILL_DAYS = int(os.getenv("BACKFILL_DAYS", "180"))                           # 0 = the wallet's whole history
@@ -110,18 +177,18 @@ def explorer_configured(chain: str) -> bool:
 
 # Prometheus /metrics. If METRICS_TOKEN is set, scrapers must send "Authorization: Bearer <token>".
 METRICS_ENABLED = os.getenv("METRICS_ENABLED", "true").lower() == "true"
-METRICS_TOKEN = os.getenv("METRICS_TOKEN", "")
+METRICS_TOKEN = _env_optional_secret("METRICS_TOKEN")
 
 # Mempool listener (python -m mempool.stream): Alchemy WebSocket -> noise filters -> Redis pub/sub.
 # Separate process from the webhook backend; it does not need the Telegram / webhook settings above.
-MEMPOOL_WS_URL = os.getenv("MEMPOOL_WS_URL", "")  # default: wss://eth-mainnet.g.alchemy.com/v2/<ALCHEMY_API_KEY>
+MEMPOOL_WS_URL = _env_raw("MEMPOOL_WS_URL")  # default: wss://eth-mainnet.g.alchemy.com/v2/<ALCHEMY_API_KEY>
 MEMPOOL_CHAIN = os.getenv("MEMPOOL_CHAIN", "ethereum")
 MEMPOOL_ROUTERS = [a.strip().lower() for a in os.getenv(
     "MEMPOOL_ROUTERS",
     "0x7a250d5630b4cf539739df2c5dacb4c659f2488d,"   # Uniswap V2 Router02
     "0xd9e1ce17f2641f24ae83637ab66a2cca9c378b9f",   # SushiSwap Router
 ).split(",") if a.strip()]
-REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
+REDIS_URL = _env_raw("REDIS_URL")
 MEMPOOL_CHANNEL = os.getenv("MEMPOOL_CHANNEL", "whale:mempool:swaps")
 MEMPOOL_WORKERS = int(os.getenv("MEMPOOL_WORKERS", "4"))
 MEMPOOL_QUEUE_SIZE = int(os.getenv("MEMPOOL_QUEUE_SIZE", "20000"))
@@ -136,10 +203,6 @@ MEMPOOL_CONFIRM_BEFORE_PUBLISH = os.getenv("MEMPOOL_CONFIRM_BEFORE_PUBLISH", "tr
 
 # Operations
 PAPER_MODE = os.getenv("PAPER_MODE", "false").lower() == "true"
-
-def _missing(value: str) -> bool:
-    """Empty, or an unedited placeholder copied from .env.example."""
-    return not value or value.startswith("your_") or value.endswith("_here")
 
 
 def collect_config_errors() -> list:
@@ -168,15 +231,16 @@ def collect_config_errors() -> list:
             override = rpc_url_override(chain)
             if override and not override.startswith(("http://", "https://")):
                 errors.append(f"RPC_URL_{chain.upper()} must be an http(s) URL")
-        if not isinstance(hook, dict) or _missing(hook.get("signing_key", "")):
+        if not isinstance(hook, dict) or (_missing(hook.get("signing_key", "")) and _missing(ALCHEMY_SIGNING_KEY)):
             errors.append(f"WEBHOOKS_JSON['{chain}'].signing_key (the Alchemy webhook secret) is missing")
         if not isinstance(hook, dict) or _missing(hook.get("id", "")):
             errors.append(f"WEBHOOKS_JSON['{chain}'].id (the Alchemy webhook id) is missing")
 
-    if _missing(ALCHEMY_API_KEY) and not RPC_URL:
+    if _missing(ALCHEMY_API_KEY) and _missing(RPC_URL):
         errors.append("No RPC access: set ALCHEMY_API_KEY (or RPC_URL)")
     if DATABASE_URL:
-        if "[YOUR-" in DATABASE_URL.upper():
+        upper_db = DATABASE_URL.upper()
+        if any(tok in upper_db for tok in ("[YOUR-", "<PASSWORD>", "<PROJECT-REF>", "YOUR_PASSWORD", "CHANGEME")):
             errors.append("DATABASE_URL still contains a [YOUR-...] placeholder: put the real Supabase password in")
         elif not DATABASE_URL.startswith(("postgresql://", "postgres://", "postgresql+asyncpg://", "sqlite")):
             errors.append("DATABASE_URL must start with postgresql:// (or leave it empty to use the SQLite file)")

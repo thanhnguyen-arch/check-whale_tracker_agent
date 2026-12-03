@@ -11,9 +11,9 @@ pytest.importorskip("streamlit")
 from streamlit.testing.v1 import AppTest  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT.parent))
 
-from database import Database  # noqa: E402
+from whale_tracker.db import Database  # noqa: E402
 
 APP = str(ROOT / "dashboard" / "app.py")
 A, B = "0x" + "a" * 40, "0x" + "b" * 40

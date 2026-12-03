@@ -10,10 +10,10 @@ from typing import Any, Awaitable, Callable, Dict, Optional, Tuple
 
 import httpx
 
-import config
-from chains import wrapped_native
-from pipeline.token_meta import NATIVE
-from tracking.price_fetcher import PriceFetcher
+from whale_tracker.core import config
+from whale_tracker.core.chains import wrapped_native
+from whale_tracker.pipeline.token_meta import NATIVE
+from whale_tracker.tracking.price_fetcher import PriceFetcher
 
 logger = logging.getLogger(__name__)
 

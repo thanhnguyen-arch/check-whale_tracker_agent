@@ -4,9 +4,11 @@ import html
 import logging
 import re
 import time
+import weakref
 from datetime import datetime, timedelta, timezone
-from typing import Dict, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 
+import httpx
 from telegram import Update
 from telegram.ext import (
     Application,
@@ -16,20 +18,21 @@ from telegram.ext import (
     AIORateLimiter,
 )
 from telegram.constants import ParseMode
-from telegram.error import Conflict, NetworkError, TelegramError, RetryAfter
+from telegram.error import Conflict, NetworkError
+from telegram.request import HTTPXRequest
 
-import config
-from chains import CHAINS, chain_tag
-from database import Database
-from tracking.report import build_report, format_report
-from pricing.historical import HistoricalPriceProvider
-from wallets.evaluate import score_wallet_address
-from observability.metrics import ADD_JOBS, ADD_JOBS_INFLIGHT
-from wallets.historical_ingestion import (
+from whale_tracker.core import config
+from whale_tracker.core.chains import CHAINS, chain_tag
+from whale_tracker.db import Database
+from whale_tracker.tracking.report import build_report, format_report
+from whale_tracker.pricing.historical import HistoricalPriceProvider
+from whale_tracker.wallets.evaluate import score_wallet_address
+from whale_tracker.observability.metrics import ADD_JOBS, ADD_JOBS_INFLIGHT
+from whale_tracker.wallets.historical_ingestion import (
     ExplorerAuthError, ExplorerClient, ExplorerNotConfigured, ExplorerUnsupportedChain,
 )
-from wallets.pnl_service import update_wallet_pnl
-from wallets.watchlist_sync import sync_webhook_addresses
+from whale_tracker.wallets.pnl_service import update_wallet_pnl
+from whale_tracker.wallets.watchlist_sync import sync_webhook_addresses
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +44,38 @@ labels: dict = {}
 
 EVALUATION_TIMEOUT_SECONDS = 600  # a background job now, so it can be generous; it no longer freezes the bot
 MAX_CONCURRENT_ADDS = 2           # /add jobs running at once (the explorer rate limit is shared between them)
+
+_HTTP_CLIENTS: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, httpx.AsyncClient]" = weakref.WeakKeyDictionary()
+
+
+def get_http_client() -> httpx.AsyncClient:
+    """Return a pooled `httpx.AsyncClient` for async outbound HTTP requests on the current event loop."""
+    loop = asyncio.get_running_loop()
+    client = _HTTP_CLIENTS.get(loop)
+    if client is None or client.is_closed:
+        client = httpx.AsyncClient(
+            timeout=20.0,
+            limits=httpx.Limits(max_keepalive_connections=10, max_connections=20),
+        )
+        _HTTP_CLIENTS[loop] = client
+    return client
+
+
+async def close_http_client() -> None:
+    """Close the pooled `httpx.AsyncClient` bound to the current event loop, if any."""
+    loop = asyncio.get_running_loop()
+    client = _HTTP_CLIENTS.pop(loop, None)
+    if client is not None and not client.is_closed:
+        await client.aclose()
+
+
+async def fetch_json_async(url: str, *, params: Optional[Dict[str, Any]] = None,
+                           headers: Optional[Dict[str, str]] = None) -> Any:
+    """Perform an async HTTP GET via the pooled `httpx.AsyncClient` and decode JSON."""
+    client = get_http_client()
+    response = await client.get(url, params=params, headers=headers)
+    response.raise_for_status()
+    return response.json()
 
 
 def split_text_into_chunks(text: str, chunk_size: int = 4096):
@@ -215,6 +250,7 @@ class AddJobs:
         for task in pending:
             task.cancel()
         await asyncio.gather(*pending, return_exceptions=True)
+        await close_http_client()
 
 
 add_jobs = AddJobs()
@@ -479,14 +515,30 @@ async def on_error(update: object, context: CallbackContext) -> None:
 
 
 async def setup_bot(app: Application = None) -> Application:
-    """Initialize and setup the Telegram bot"""
-    # Create application with rate limiter if not provided
+    """Initialize and setup the Telegram bot with pooled async HTTPX transport."""
+    # Create application with rate limiter and pooled httpx transport if not provided
     if app is None:
         rate_limiter = AIORateLimiter(max_retries=5)
+        api_request = HTTPXRequest(
+            connection_pool_size=20,
+            connect_timeout=10.0,
+            read_timeout=20.0,
+            write_timeout=20.0,
+            pool_timeout=5.0,
+        )
+        updates_request = HTTPXRequest(
+            connection_pool_size=4,
+            connect_timeout=10.0,
+            read_timeout=30.0,
+            write_timeout=10.0,
+            pool_timeout=5.0,
+        )
         app = (
             ApplicationBuilder()
             .token(config.TELEGRAM_TOKEN)
             .rate_limiter(rate_limiter)
+            .request(api_request)
+            .get_updates_request(updates_request)
             .build()
         )
 

@@ -7,12 +7,12 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pytest
 
-import pricing.historical as historical
-from chains import wrapped_native
-from database import Database
-from pricing.historical import HistoricalPriceProvider
-from tests.dbutil import make_db, q, q1
-from wallets.pnl_service import build_ledgers, fill_missing_prices, update_wallet_pnl
+import whale_tracker.pricing.historical as historical
+from whale_tracker.core.chains import wrapped_native
+from whale_tracker.db import Database
+from whale_tracker.pricing.historical import HistoricalPriceProvider
+from whale_tracker.tests.dbutil import make_db, q, q1
+from whale_tracker.wallets.pnl_service import build_ledgers, fill_missing_prices, update_wallet_pnl
 
 D = Decimal
 ADDR = "0x" + "a" * 40

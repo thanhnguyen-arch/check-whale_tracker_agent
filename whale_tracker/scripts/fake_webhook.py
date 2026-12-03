@@ -13,8 +13,8 @@ import hashlib
 import httpx
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-import config  # noqa: E402  (loads .env)
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+from whale_tracker.core import config  # noqa: E402  (loads .env)
 
 
 def create_fake_alchemy_payload():

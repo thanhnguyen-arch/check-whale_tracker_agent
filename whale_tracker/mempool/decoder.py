@@ -4,11 +4,12 @@ Only the six ETH-leg functions are decoded: they are exactly the "swap exact ETH
 legs that volume farmers use, and they identify the token unambiguously (path[-1] for buys, path[0] for sells).
 Anything else (token<->token, V3, Universal Router, aggregators) returns None and is passed through untouched.
 """
-from dataclasses import dataclass
 from typing import Any, Dict, Optional
 
 from eth_abi import decode as abi_decode
 from eth_utils import keccak
+
+from whale_tracker.models import SwapIntent
 
 _BUY_SIGS = (
     "swapExactETHForTokens(uint256,address[],address,uint256)",
@@ -36,17 +37,6 @@ for _sig in _BUY_SIGS:
     _SELECTORS[_selector(_sig)] = ("buy", _arg_types(_sig), 1)
 for _sig in _SELL_SIGS:
     _SELECTORS[_selector(_sig)] = ("sell", _arg_types(_sig), 2)
-
-
-@dataclass(frozen=True)
-class SwapIntent:
-    """A pending swap from the signer's point of view. Addresses are lowercased."""
-    tx_hash: str
-    wallet: str       # tx.from (the signer), not the `to` recipient argument
-    router: str
-    token: str
-    side: str         # "buy" (ETH -> token) or "sell" (token -> ETH)
-    eth_value_wei: int  # ETH sent with a buy; 0 for sells (proceeds are unknown until mined)
 
 
 def _to_bytes(data: Any) -> bytes:

@@ -7,12 +7,12 @@ import pytest
 from eth_abi import encode
 from eth_utils import keccak
 
-from database import Database
-from mempool.decoder import SwapIntent, decode_swap
-from mempool.holdbuffer import HoldBuffer
-from mempool.pingpong import REASON_BANNED, REASON_ROUNDTRIP, PingPongDetector
-from mempool.stream import MempoolPipeline
-from tests.dbutil import make_db, q1
+from whale_tracker.db import Database
+from whale_tracker.mempool.decoder import SwapIntent, decode_swap
+from whale_tracker.mempool.holdbuffer import HoldBuffer
+from whale_tracker.mempool.pingpong import REASON_BANNED, REASON_ROUNDTRIP, PingPongDetector
+from whale_tracker.mempool.stream import MempoolPipeline
+from whale_tracker.tests.dbutil import make_db, q1
 
 WETH = "0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2"
 TOKEN = "0x1111111111111111111111111111111111111111"

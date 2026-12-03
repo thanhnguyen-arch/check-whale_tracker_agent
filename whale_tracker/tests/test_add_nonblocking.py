@@ -8,14 +8,14 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-import config
-import telegram_bot
-from chains import wrapped_native
-from observability.metrics import ADD_JOBS, ADD_JOBS_INFLIGHT
+from whale_tracker.core import config
+from whale_tracker.bot import telegram_bot
+from whale_tracker.core.chains import wrapped_native
+from whale_tracker.observability.metrics import ADD_JOBS, ADD_JOBS_INFLIGHT
 from prometheus_client import REGISTRY
-from telegram_bot import AddJobs
-from tests.dbutil import make_db, q, q1
-from wallets.historical_ingestion import ExplorerAuthError, ExplorerNotConfigured, ExplorerUnsupportedChain
+from whale_tracker.bot.telegram_bot import AddJobs
+from whale_tracker.tests.dbutil import make_db, q, q1
+from whale_tracker.wallets.historical_ingestion import ExplorerAuthError, ExplorerNotConfigured, ExplorerUnsupportedChain
 
 ADDR = "0x" + "a" * 40
 ADDR2 = "0x" + "b" * 40

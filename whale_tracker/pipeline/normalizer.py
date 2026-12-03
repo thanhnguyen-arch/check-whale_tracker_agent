@@ -6,7 +6,7 @@ from collections import Counter
 from datetime import datetime
 from typing import List, Dict, Any, Optional
 
-from models import NormalizedTransfer
+from whale_tracker.models import NormalizedTransfer
 
 logger = logging.getLogger(__name__)
 

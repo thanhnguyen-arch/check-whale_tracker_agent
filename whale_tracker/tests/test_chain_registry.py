@@ -7,17 +7,17 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-import chains
-import config
-import pipeline.tx_lookup as tx_lookup
-import pricing.dexscreener as dex
-from chains import CHAINS, ChainSpec, TokenSpec, chain_tag, is_stablecoin, known_token, validate_chain, validate_registry
-from ingest.worker import WebhookWorker
-from models import TradeCandidate
-from pipeline.token_meta import cache_token, get_token_info
-from pricing.service import price_trade
-from tests.dbutil import make_db, q1, project_py
-from tracking.price_fetcher import PriceFetcher
+from whale_tracker.core import chains
+from whale_tracker.core import config
+import whale_tracker.pipeline.tx_lookup as tx_lookup
+import whale_tracker.pricing.dexscreener as dex
+from whale_tracker.core.chains import CHAINS, ChainSpec, TokenSpec, chain_tag, is_stablecoin, known_token, validate_chain, validate_registry
+from whale_tracker.ingest.worker import WebhookWorker
+from whale_tracker.models import TradeCandidate
+from whale_tracker.pipeline.token_meta import cache_token, get_token_info
+from whale_tracker.pricing.service import price_trade
+from whale_tracker.tests.dbutil import make_db, q1, project_py
+from whale_tracker.tracking.price_fetcher import PriceFetcher
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -239,7 +239,7 @@ def _act(frm, to, token, decimals, raw, idx, tx):
 
 
 def test_a_bsc_webhook_flows_end_to_end_with_correct_value_and_tag(tmp_path):
-    from notify.notifier import Notifier
+    from whale_tracker.notify.notifier import Notifier
 
     db = make_db(tmp_path / "t.db")
     run(db.add_wallet(WALLET, "bsc"))

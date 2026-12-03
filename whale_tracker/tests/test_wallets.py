@@ -1,10 +1,10 @@
 from decimal import Decimal
 
-from wallets.accounting import calculate_fifo_metrics
-from wallets.metrics import compute_metrics
-from wallets.scorer import score_wallet
-from wallets.exclusion import exclusion_reason
-from wallets.cluster import cluster_wallets
+from whale_tracker.wallets.accounting import calculate_fifo_metrics
+from whale_tracker.wallets.metrics import compute_metrics
+from whale_tracker.wallets.scorer import score_wallet
+from whale_tracker.wallets.exclusion import exclusion_reason
+from whale_tracker.wallets.cluster import cluster_wallets
 
 
 def tx(ts, side, amount, price):

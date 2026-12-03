@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import pytest
 
-from wallets.accounting import calculate_fifo_metrics, to_plain
+from whale_tracker.wallets.accounting import calculate_fifo_metrics, to_plain
 
 D = Decimal
 T0 = datetime(2026, 1, 1, tzinfo=timezone.utc)

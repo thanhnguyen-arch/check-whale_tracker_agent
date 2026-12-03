@@ -5,7 +5,7 @@ from typing import Dict
 
 from openai import AsyncOpenAI
 
-import config
+from whale_tracker.core import config
 
 logger = logging.getLogger(__name__)
 

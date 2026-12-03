@@ -6,18 +6,18 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 
-import config
-from log_utils import setup_logging
-from database import Database
-from ingest import webhook
-from ingest.worker import create_worker, WebhookWorker
-from notify.notifier import Notifier
-from observability.metrics import router as metrics_router
-from signals.aggregation_engine import AggregationEngine
-from tracking.scheduler import OutcomeScheduler
-from pipeline.labels import load_labels
-import telegram_bot as _telegram_bot_module
-from telegram_bot import setup_bot
+from whale_tracker.core import config
+from whale_tracker.core.log_utils import setup_logging
+from whale_tracker.db import Database
+from whale_tracker.ingest import webhook
+from whale_tracker.ingest.worker import create_worker, WebhookWorker
+from whale_tracker.notify.notifier import Notifier
+from whale_tracker.observability.metrics import router as metrics_router
+from whale_tracker.signals.aggregation_engine import AggregationEngine
+from whale_tracker.tracking.scheduler import OutcomeScheduler
+from whale_tracker.pipeline.labels import load_labels
+import whale_tracker.bot.telegram_bot as _telegram_bot_module
+from whale_tracker.bot.telegram_bot import setup_bot
 from telegram.ext import Application
 
 setup_logging()
@@ -167,7 +167,7 @@ async def root():
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(
-        "main:app",
+        "whale_tracker.api.main:app",
         host="0.0.0.0",
         port=config.WEBHOOK_PORT,
         reload=False,

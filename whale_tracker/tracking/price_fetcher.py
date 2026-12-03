@@ -7,10 +7,10 @@ from typing import Awaitable, Callable, Dict, Optional, Tuple
 
 import httpx
 
-import config
-import pricing.dexscreener as dex
-from chains import dexscreener_id, wrapped_native
-from pipeline.token_meta import NATIVE
+from whale_tracker.core import config
+import whale_tracker.pricing.dexscreener as dex
+from whale_tracker.core.chains import dexscreener_id, wrapped_native
+from whale_tracker.pipeline.token_meta import NATIVE
 
 logger = logging.getLogger(__name__)
 

@@ -9,9 +9,9 @@ import shutil
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from database import Database  # noqa: E402
+from whale_tracker.db import Database  # noqa: E402
 
 
 async def migrate(path: Path) -> None:

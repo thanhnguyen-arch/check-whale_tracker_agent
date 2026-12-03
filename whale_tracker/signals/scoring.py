@@ -1,7 +1,7 @@
 """Score trades and assign alert levels"""
 import math
 
-from models import PricedTrade
+from whale_tracker.models import PricedTrade
 
 
 def score_trade(trade: PricedTrade, wallet_score: float = 50.0) -> tuple:

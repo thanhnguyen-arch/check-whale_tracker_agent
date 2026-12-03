@@ -2,7 +2,7 @@
 import logging
 from typing import Optional, Dict, Tuple
 
-from chains import known_token, native_symbol
+from whale_tracker.core.chains import known_token, native_symbol
 
 logger = logging.getLogger(__name__)
 

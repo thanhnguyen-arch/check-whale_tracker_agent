@@ -8,12 +8,12 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from dashboard import queries as data
-from dashboard import metrics_view as mv
-from observability.metrics import EVENT_PROCESSING_LATENCY, router as metrics_router
-from tests.dbutil import make_db
-from wallets.pnl_service import update_wallet_pnl
-from chains import wrapped_native
+from whale_tracker.dashboard import queries as data
+from whale_tracker.dashboard import metrics_view as mv
+from whale_tracker.observability.metrics import EVENT_PROCESSING_LATENCY, router as metrics_router
+from whale_tracker.tests.dbutil import make_db
+from whale_tracker.wallets.pnl_service import update_wallet_pnl
+from whale_tracker.core.chains import wrapped_native
 
 A = "0x" + "a" * 40
 B = "0x" + "b" * 40

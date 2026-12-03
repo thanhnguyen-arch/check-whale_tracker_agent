@@ -1,7 +1,7 @@
 """Wallet performance metrics from closed trades"""
 from typing import Dict, List, Tuple
 
-from wallets.accounting import ClosedTrade
+from whale_tracker.wallets.accounting import ClosedTrade
 
 
 def equity_curve(closed: List[ClosedTrade]) -> List[Tuple[float, float]]:

@@ -17,22 +17,12 @@ bounded by `max_tracked` (LRU eviction) on every table.
 """
 import time
 from collections import OrderedDict
-from dataclasses import dataclass
 from typing import Callable, Optional, Tuple
 
-from mempool.decoder import SwapIntent
+from whale_tracker.models import SwapIntent, Verdict
 
 REASON_ROUNDTRIP = "ping_pong_roundtrip"
 REASON_BANNED = "ping_pong_banned"
-
-
-@dataclass(frozen=True)
-class Verdict:
-    keep: bool
-    reason: Optional[str] = None
-    block_gap: Optional[int] = None
-    banned_now: bool = False  # True exactly once per ban: the caller persists the flag (wallet_flags) on this
-
 
 KEEP = Verdict(keep=True)
 

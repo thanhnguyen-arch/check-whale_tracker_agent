@@ -3,20 +3,20 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-import pricing.dexscreener as dex
-from tests.dbutil import make_db, q1
-from database import Database
-from ingest.worker import WebhookWorker
-from models import PricedTrade, TradeCandidate
-from notify.notifier import Notifier
-from pipeline.classifier import classify_trades
-from pipeline.labels import load_label_names, load_labels
-from pipeline.netflow import compute_netflows
-from pipeline.normalizer import normalize_alchemy_payload
-from chains import wrapped_native
-from pipeline.token_meta import cache_token, get_token_info
-from pricing.service import base_token_addr, base_token_price
-from signals.engine import build_signal, evaluate_trade
+import whale_tracker.pricing.dexscreener as dex
+from whale_tracker.tests.dbutil import make_db, q1
+from whale_tracker.db import Database
+from whale_tracker.ingest.worker import WebhookWorker
+from whale_tracker.models import PricedTrade, TradeCandidate
+from whale_tracker.notify.notifier import Notifier
+from whale_tracker.pipeline.classifier import classify_trades
+from whale_tracker.pipeline.labels import load_label_names, load_labels
+from whale_tracker.pipeline.netflow import compute_netflows
+from whale_tracker.pipeline.normalizer import normalize_alchemy_payload
+from whale_tracker.core.chains import wrapped_native
+from whale_tracker.pipeline.token_meta import cache_token, get_token_info
+from whale_tracker.pricing.service import base_token_addr, base_token_price
+from whale_tracker.signals.engine import build_signal, evaluate_trade
 
 WALLET = "0x" + "a" * 40
 POOL = "0x" + "b" * 40

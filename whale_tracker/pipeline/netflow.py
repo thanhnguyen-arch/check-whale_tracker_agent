@@ -3,8 +3,8 @@ import logging
 from typing import Dict, Set, List, Optional
 from collections import defaultdict
 
-from models import NormalizedTransfer, TradeCandidate
-from pipeline.token_meta import get_token_info
+from whale_tracker.models import NormalizedTransfer, TradeCandidate
+from whale_tracker.pipeline.token_meta import get_token_info
 
 logger = logging.getLogger(__name__)
 

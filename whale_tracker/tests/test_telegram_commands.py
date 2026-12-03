@@ -2,11 +2,11 @@ import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-import config
-import telegram_bot
-from tests.botutil import call
-from tests.dbutil import make_db
-from database import Database
+from whale_tracker.core import config
+from whale_tracker.bot import telegram_bot
+from whale_tracker.tests.botutil import call
+from whale_tracker.tests.dbutil import make_db
+from whale_tracker.db import Database
 
 ADDR = "0x" + "A" * 40
 

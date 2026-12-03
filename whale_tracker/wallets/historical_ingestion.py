@@ -20,11 +20,11 @@ is truncated and flagged.
 """
 import asyncio
 import logging
-import random
 import re
 import time
+import weakref
 from collections import Counter
-from dataclasses import dataclass, field, replace
+from dataclasses import replace
 from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
@@ -38,17 +38,17 @@ from tenacity import (
     before_sleep_log,
 )
 
-import config
-from chains import get_chain
-from database import Database, as_utc
-from models import NormalizedTransfer, TradeCandidate
-from pipeline.netflow import compute_netflows
-from pipeline.normalizer import synthetic_log_index
-from pipeline.orchestrator import assign_side, remember_decimals
-from pipeline.token_meta import get_token_info
-from pricing.historical import HistoricalPriceProvider
-from pricing.service import price_trade
-from wallets.pnl_service import build_ledgers
+from whale_tracker.core import config
+from whale_tracker.core.chains import get_chain
+from whale_tracker.db import Database, as_utc
+from whale_tracker.models import BackfillResult, NormalizedTransfer, TradeCandidate
+from whale_tracker.pipeline.netflow import compute_netflows
+from whale_tracker.pipeline.normalizer import synthetic_log_index
+from whale_tracker.pipeline.orchestrator import assign_side, remember_decimals
+from whale_tracker.pipeline.token_meta import get_token_info
+from whale_tracker.pricing.historical import HistoricalPriceProvider
+from whale_tracker.pricing.service import price_trade
+from whale_tracker.wallets.pnl_service import build_ledgers
 
 logger = logging.getLogger(__name__)
 
@@ -96,11 +96,29 @@ def _redact(text: Any) -> str:
     return _SECRET.sub(r"\1***", str(text))
 
 
+_EXPLORER_CLIENTS: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, httpx.AsyncClient]" = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _get_explorer_http_client() -> httpx.AsyncClient:
+    """Return a pooled `httpx.AsyncClient` for explorer HTTP calls on the current event loop."""
+    loop = asyncio.get_running_loop()
+    client = _EXPLORER_CLIENTS.get(loop)
+    if client is None or client.is_closed:
+        client = httpx.AsyncClient(
+            timeout=30.0,
+            limits=httpx.Limits(max_keepalive_connections=10, max_connections=20),
+        )
+        _EXPLORER_CLIENTS[loop] = client
+    return client
+
+
 async def _http_get_json(url: str, params: Dict[str, Any]) -> Any:
-    async with httpx.AsyncClient(timeout=30) as client:
-        r = await client.get(url, params=params)
-        r.raise_for_status()
-        return r.json()
+    client = _get_explorer_http_client()
+    r = await client.get(url, params=params)
+    r.raise_for_status()
+    return r.json()
 
 
 # ----------------------------------------------------------------------------- explorer client
@@ -299,28 +317,6 @@ def rows_to_transfers(chain: str, address: str, rows: List[Dict]) -> Tuple[List[
 
 # ----------------------------------------------------------------------------- seeding
 
-@dataclass
-class BackfillResult:
-    chain: str
-    address: str
-    days: int
-    since: Optional[datetime]
-    transfers_seen: int = 0
-    trades_saved: int = 0
-    trades_unpriced_skipped: int = 0
-    skipped_unknown_decimals: int = 0
-    truncated: bool = False
-    activity_timestamps: List[float] = field(default_factory=list)
-    opening_balances: List[Dict[str, Any]] = field(default_factory=list)
-    balance_mismatches: List[Dict[str, Any]] = field(default_factory=list)
-    balance_checks_failed: int = 0
-
-    def summary(self) -> Dict[str, Any]:
-        """JSON-friendly view (no timestamp list)."""
-        span = (max(self.activity_timestamps) - min(self.activity_timestamps)) / 86400 if self.activity_timestamps else 0.0
-        return {**{k: v for k, v in self.__dict__.items() if k not in ("activity_timestamps", "since")},
-                "since": self.since.isoformat() if self.since else None, "active_days_span": span}
-
 
 async def _value_historically(c: TradeCandidate, trade, chain: str, provider: HistoricalPriceProvider):
     """Price an otherwise unpriced trade at ITS OWN time (never today's price)."""
@@ -338,7 +334,7 @@ async def _value_historically(c: TradeCandidate, trade, chain: str, provider: Hi
 
 async def seed_history(db: Database, chain: str, address: str, transfers: List[NormalizedTransfer],
                        provider: Optional[HistoricalPriceProvider], result: BackfillResult) -> None:
-    """Run the live pipeline's netflow + pricing over historical transfers and store the outcome."""
+    """Run the live pipeline's netflow + pricing over historical transfers and bulk-insert the trades."""
     remember_decimals(transfers)
     await db.save_transfers([(t.chain, t.tx_hash, t.log_index, t.from_addr, t.to_addr, t.token_addr, t.amount,
                               t.decimals, t.timestamp) for t in transfers])
@@ -348,6 +344,7 @@ async def seed_history(db: Database, chain: str, address: str, transfers: List[N
         assign_side(c)
 
     lookups = 0
+    trades_batch: List[Dict[str, Any]] = []
     for c in candidates:
         trade = price_trade(c)  # stablecoin legs and stablecoin swaps: exact, no network
         if not trade.value_usd and provider is not None and lookups < MAX_PRICE_LOOKUPS:
@@ -357,13 +354,25 @@ async def seed_history(db: Database, chain: str, address: str, transfers: List[N
         if unpriced and trade.trade_type != "swap":
             result.trades_unpriced_skipped += 1  # same rule as the live pipeline: unpriced transfers are mostly spam
             continue
-        trade_id = await db.save_trade(
-            chain=chain, tx_hash=trade.tx_hash, wallet_addr=address, trade_type=trade.trade_type,
-            token_in=trade.token_in_addr, token_out=trade.token_out_addr, amount_in=trade.amount_in,
-            amount_out=trade.amount_out, price_usd=None if unpriced else trade.price_usd,
-            value_usd=None if unpriced else trade.value_usd, price_source=trade.price_source,
-            liquidity_usd=None, confidence=trade.confidence, timestamp=trade.timestamp)
-        result.trades_saved += trade_id is not None
+        trades_batch.append({
+            "chain": chain,
+            "tx_hash": trade.tx_hash,
+            "wallet_addr": address,
+            "trade_type": trade.trade_type,
+            "token_in": trade.token_in_addr,
+            "token_out": trade.token_out_addr,
+            "amount_in": trade.amount_in,
+            "amount_out": trade.amount_out,
+            "price_usd": None if unpriced else trade.price_usd,
+            "value_usd": None if unpriced else trade.value_usd,
+            "price_source": trade.price_source,
+            "liquidity_usd": None,
+            "confidence": trade.confidence,
+            "timestamp": trade.timestamp,
+        })
+
+    if trades_batch:
+        result.trades_saved += await db.save_trades_batch(trades_batch)
 
 
 # ----------------------------------------------------------------------------- reconciliation
@@ -377,6 +386,7 @@ async def reconcile_opening_balances(db: Database, chain: str, address: str, cli
     A positive value means the wallet already held that much before the window; it is stored as a flagged
     (`opening_balance`, estimated-cost) deposit just before the window, so later sales have something to sell.
     A negative value (ledger holds more than the chain says) cannot be repaired and is reported.
+    All opening-balance upserts and removals are persisted in a single batch DB transaction.
     """
     trades = [t for t in await db.get_wallet_trades(address, chain) if t["price_source"] != "opening_balance"]
     tokens = {t[k] for t in trades for k in ("token_in", "token_out") if t[k]}
@@ -384,6 +394,9 @@ async def reconcile_opening_balances(db: Database, chain: str, address: str, cli
     ledgers, _ = build_ledgers(trades, chain, decimals_seen)
 
     busiest = sorted(ledgers, key=lambda tok: len(ledgers[tok]), reverse=True)[:max_checks]
+    upserts: List[Dict[str, Any]] = []
+    remove_tokens: List[str] = []
+
     for token in busiest:
         txs = ledgers[token]
         decimals = get_token_info(token, chain)[1]
@@ -406,14 +419,21 @@ async def reconcile_opening_balances(db: Database, chain: str, address: str, cli
             opening_ts = (since.timestamp() if since else first.timestamp()) - 1
             price = await provider.get_price(chain, token, opening_ts) if provider else None
             amount_raw = int(gap * (Decimal(10) ** decimals))
-            await db.set_opening_balance(
-                address, chain, token, amount_raw, float(price) if price else None,
-                float(price * gap) if price else None, datetime.fromtimestamp(opening_ts, timezone.utc))
+            upserts.append({
+                "token": token,
+                "amount_raw": amount_raw,
+                "price_usd": float(price) if price else None,
+                "value_usd": float(price * gap) if price else None,
+                "when": datetime.fromtimestamp(opening_ts, timezone.utc),
+            })
             result.opening_balances.append({"token": token, "amount": float(gap), "price_usd": float(price) if price else None})
         else:
-            await db.set_opening_balance(address, chain, token, None, None, None, datetime.now(timezone.utc))
+            remove_tokens.append(token)
             if gap < -tolerance:
                 result.balance_mismatches.append({"token": token, "ledger": float(net), "on_chain": float(actual)})
+
+    if upserts or remove_tokens:
+        await db.set_opening_balances_batch(address, chain, upserts=upserts, remove_tokens=remove_tokens)
 
 
 # ----------------------------------------------------------------------------- entry point

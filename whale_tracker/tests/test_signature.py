@@ -4,7 +4,7 @@ import hmac
 import hashlib
 import pytest
 
-from ingest.signature import verify_alchemy_signature
+from whale_tracker.ingest.signature import verify_alchemy_signature
 
 
 def compute_signature(body: bytes, signing_key: str) -> str:

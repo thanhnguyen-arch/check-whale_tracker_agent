@@ -21,8 +21,8 @@ import pytest
 from sqlalchemy import update
 from sqlalchemy.dialects import postgresql, sqlite
 
-from database import Database, RawEvent, utcnow
-from tests.dbutil import make_db, q, q1
+from whale_tracker.db import Database, RawEvent, utcnow
+from whale_tracker.tests.dbutil import make_db, q, q1
 
 ROOT = Path(__file__).resolve().parent.parent
 PG_FAKE = "postgresql://postgres:pw@db.example.com:5432/postgres"
@@ -81,7 +81,7 @@ def test_three_concurrent_workers_claim_each_event_exactly_once(tmp_path):
 CLAIMER = r'''
 import asyncio, json, os, sys, time
 sys.path.insert(0, sys.argv[4])
-from database import Database
+from whale_tracker.db import Database
 
 async def main(path, name, go):
     db = Database(path)
@@ -106,7 +106,7 @@ def test_three_separate_os_processes_claim_each_event_exactly_once(tmp_path):
 
     async def go():
         procs = [await asyncio.create_subprocess_exec(
-            sys.executable, "-c", CLAIMER, str(path), f"proc{i}", str(gate), str(ROOT),
+            sys.executable, "-c", CLAIMER, str(path), f"proc{i}", str(gate), str(ROOT.parent),
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE) for i in range(3)]
         await asyncio.sleep(2.5)  # let every interpreter finish importing
         gate.write_text("go")

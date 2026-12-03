@@ -3,11 +3,11 @@ from datetime import datetime
 
 import pytest
 
-from log_utils import ColorFormatter, YELLOW, RESET
-from models import NormalizedTransfer, TradeCandidate
-from pipeline.classifier import classify_trades
-from pipeline.netflow import compute_netflows, real_value
-from pipeline.normalizer import normalize_alchemy_payload
+from whale_tracker.core.log_utils import ColorFormatter, YELLOW, RESET
+from whale_tracker.models import NormalizedTransfer, TradeCandidate
+from whale_tracker.pipeline.classifier import classify_trades
+from whale_tracker.pipeline.netflow import compute_netflows, real_value
+from whale_tracker.pipeline.normalizer import normalize_alchemy_payload
 
 CHAIN = "ethereum"
 TX = "0x" + "d" * 64

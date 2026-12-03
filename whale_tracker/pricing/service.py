@@ -3,10 +3,10 @@ import logging
 from dataclasses import replace
 from typing import Tuple, Optional
 
-from models import TradeCandidate, PricedTrade
-from chains import is_stablecoin, wrapped_native
-from pipeline.token_meta import NATIVE, get_token_info
-from pricing.dexscreener import get_dex_price
+from whale_tracker.models import TradeCandidate, PricedTrade
+from whale_tracker.core.chains import is_stablecoin, wrapped_native
+from whale_tracker.pipeline.token_meta import NATIVE, get_token_info
+from whale_tracker.pricing.dexscreener import get_dex_price
 
 logger = logging.getLogger(__name__)
 

@@ -1,6 +1,6 @@
 """Filter trades before scoring"""
 from typing import Optional
-from models import PricedTrade
+from whale_tracker.models import PricedTrade
 
 UNPRICED_TAG = "[UNPRICED]"
 

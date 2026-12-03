@@ -1,17 +1,23 @@
 import os
+import sys
 import tempfile
+from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
+
+_PACKAGE_PARENT = str(Path(__file__).resolve().parent.parent.parent)
+if _PACKAGE_PARENT not in sys.path:
+    sys.path.insert(0, _PACKAGE_PARENT)
 
 
 @pytest.fixture(autouse=True)
 def no_real_network(monkeypatch):
     """Every test starts with DexScreener/Alchemy lookups failing fast; tests opt in with their own mocks."""
-    import pipeline.tx_lookup as tx_lookup
-    import pricing.dexscreener as dex
-    import pricing.historical as historical
-    import wallets.historical_ingestion as ingestion
+    import whale_tracker.pipeline.tx_lookup as tx_lookup
+    import whale_tracker.pricing.dexscreener as dex
+    import whale_tracker.pricing.historical as historical
+    import whale_tracker.wallets.historical_ingestion as ingestion
 
     boom = AsyncMock(side_effect=RuntimeError("network disabled in tests"))
     monkeypatch.setattr(tx_lookup, "_post_json", boom)
@@ -19,10 +25,10 @@ def no_real_network(monkeypatch):
     monkeypatch.setattr(historical, "_http_get_json", AsyncMock(side_effect=RuntimeError("network disabled in tests")))
     monkeypatch.setattr(ingestion, "_http_get_json", AsyncMock(side_effect=RuntimeError("network disabled in tests")))
     monkeypatch.setattr(tx_lookup.config, "ALCHEMY_API_KEY", "test-key")
-    import pipeline.token_meta as token_meta
-    import telegram_bot
+    import whale_tracker.pipeline.token_meta as token_meta
+    from whale_tracker.bot import telegram_bot
 
-    import config
+    from whale_tracker.core import config
 
     monkeypatch.setattr(config, "DATABASE_URL", "")  # never let a developer's real .env leak into tests
     monkeypatch.setattr(telegram_bot, "add_jobs", telegram_bot.AddJobs())  # no /add job leaks between tests

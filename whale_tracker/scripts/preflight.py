@@ -11,11 +11,11 @@ import sys
 from pathlib import Path
 from urllib.parse import urlparse
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 import httpx  # noqa: E402
 
-import config  # noqa: E402
+from whale_tracker.core import config  # noqa: E402
 
 OK, WARN, FAIL = "OK  ", "WARN", "FAIL"
 results = []
@@ -108,7 +108,7 @@ async def check_etherscan(client: httpx.AsyncClient) -> None:
 
 async def check_database() -> None:
     """Connects and runs SELECTs only. It does NOT create tables: the bot does that itself on first start."""
-    from database import Database
+    from whale_tracker.db import Database
     db = Database(config.DATABASE_URL or config.DATABASE_PATH)
     try:
         await db.fetch_all("SELECT 1 AS ok")

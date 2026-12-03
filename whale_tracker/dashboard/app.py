@@ -3,13 +3,12 @@ import os
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 import streamlit as st  # noqa: E402
 
-import queries as data  # noqa: E402
-import metrics_view as mv  # noqa: E402
+from whale_tracker.dashboard import queries as data  # noqa: E402
+from whale_tracker.dashboard import metrics_view as mv  # noqa: E402
 
 DEFAULT_METRICS_URL = os.getenv("DASHBOARD_METRICS_URL", "http://127.0.0.1:8000/metrics")
 USD = lambda label: st.column_config.NumberColumn(label, format="$%.2f")

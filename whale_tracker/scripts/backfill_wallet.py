@@ -13,15 +13,15 @@ import asyncio
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-import config  # noqa: E402
-from database import Database  # noqa: E402
-from log_utils import setup_logging  # noqa: E402
-from pipeline.labels import load_labels  # noqa: E402
-from pricing.historical import HistoricalPriceProvider  # noqa: E402
-from wallets.evaluate import score_wallet_address  # noqa: E402
-from wallets.historical_ingestion import ExplorerError  # noqa: E402
+from whale_tracker.core import config  # noqa: E402
+from whale_tracker.db import Database  # noqa: E402
+from whale_tracker.core.log_utils import setup_logging  # noqa: E402
+from whale_tracker.pipeline.labels import load_labels  # noqa: E402
+from whale_tracker.pricing.historical import HistoricalPriceProvider  # noqa: E402
+from whale_tracker.wallets.evaluate import score_wallet_address  # noqa: E402
+from whale_tracker.wallets.historical_ingestion import ExplorerError  # noqa: E402
 
 
 async def main(args) -> int:

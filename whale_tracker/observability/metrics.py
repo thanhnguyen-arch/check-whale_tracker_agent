@@ -15,8 +15,8 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 from prometheus_client import CONTENT_TYPE_LATEST, REGISTRY, Counter, Gauge, Histogram, generate_latest
 
-import config
-from database import Database, as_utc, utcnow
+from whale_tracker.core import config
+from whale_tracker.db import Database, as_utc, utcnow
 
 logger = logging.getLogger(__name__)
 

@@ -15,19 +15,19 @@ from sqlalchemy import update
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.schema import CreateTable
 
-import config
-import telegram_bot
-from chains import CHAINS, explorer_link, validate_registry
-from database import Base, Database, Signal
-from ingest import webhook
-from ingest.webhook import chain_for_signature
-from models import PricedTrade
-from notify.notifier import Notifier
-from signals.aggregation_engine import AggregationEngine, ConsensusAlert, Stake
-from signals.engine import evaluate_trade
-from tests.botutil import call
-from tests.dbutil import make_db, q, q1
-from tests.test_aggregation import Sink, add, minutes
+from whale_tracker.core import config
+from whale_tracker.bot import telegram_bot
+from whale_tracker.core.chains import CHAINS, explorer_link, validate_registry
+from whale_tracker.db import Base, Database, Signal
+from whale_tracker.ingest import webhook
+from whale_tracker.ingest.webhook import chain_for_signature
+from whale_tracker.models import PricedTrade
+from whale_tracker.notify.notifier import Notifier
+from whale_tracker.signals.aggregation_engine import AggregationEngine, ConsensusAlert, Stake
+from whale_tracker.signals.engine import evaluate_trade
+from whale_tracker.tests.botutil import call
+from whale_tracker.tests.dbutil import make_db, q, q1
+from whale_tracker.tests.test_aggregation import Sink, add, minutes
 
 ETH_KEY, ARB_KEY, AUTH_TOKEN = "whsk_eth_secret", "whsk_arb_secret", "alchemy-auth-token-not-a-signing-key"
 ADDR = "0x" + "a" * 40
@@ -320,16 +320,16 @@ def test_webhooks_json_of_the_wrong_shape_is_a_config_error_not_a_crash(raw, exp
     import subprocess
     import sys
     from pathlib import Path
-    code = "import config; print('\\n'.join(config.collect_config_errors()))"
+    code = "from whale_tracker.core import config; print('\\n'.join(config.collect_config_errors()))"
     env = {**os.environ, "WEBHOOKS_JSON": raw, "PYTHONPATH": ""}
-    out = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parent.parent, env=env, capture_output=True, text=True)
+    out = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parent.parent.parent, env=env, capture_output=True, text=True)
     assert out.returncode == 0, out.stderr[-300:]
     assert any("WEBHOOKS_JSON" in line and expect in line for line in out.stdout.splitlines()), out.stdout
 
 
 def test_alchemy_sync_reports_a_network_failure_instead_of_raising(monkeypatch):
     import httpx
-    from wallets import watchlist_sync
+    from whale_tracker.wallets import watchlist_sync
 
     class Broken:
         def __init__(self, *a, **k): ...

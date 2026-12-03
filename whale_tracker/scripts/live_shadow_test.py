@@ -23,21 +23,21 @@ from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from web3 import Web3  # noqa: E402
 
-import config  # noqa: E402
-from chains import wrapped_native  # noqa: E402
-from log_utils import log_context, setup_logging  # noqa: E402
-from pipeline.classifier import classify_trades  # noqa: E402
-from pipeline.labels import load_labels  # noqa: E402
-from pipeline.netflow import compute_netflows  # noqa: E402
-from pipeline.normalizer import normalize_alchemy_payload  # noqa: E402
-from pipeline.orchestrator import assign_side, remember_decimals  # noqa: E402
-from pricing.dexscreener import get_dex_price  # noqa: E402
-from pricing.service import price_trade_async  # noqa: E402
-from signals.engine import DEFAULT_WALLET_SCORE, build_signal, signal_token  # noqa: E402
+from whale_tracker.core import config  # noqa: E402
+from whale_tracker.core.chains import wrapped_native  # noqa: E402
+from whale_tracker.core.log_utils import log_context, setup_logging  # noqa: E402
+from whale_tracker.pipeline.classifier import classify_trades  # noqa: E402
+from whale_tracker.pipeline.labels import load_labels  # noqa: E402
+from whale_tracker.pipeline.netflow import compute_netflows  # noqa: E402
+from whale_tracker.pipeline.normalizer import normalize_alchemy_payload  # noqa: E402
+from whale_tracker.pipeline.orchestrator import assign_side, remember_decimals  # noqa: E402
+from whale_tracker.pricing.dexscreener import get_dex_price  # noqa: E402
+from whale_tracker.pricing.service import price_trade_async  # noqa: E402
+from whale_tracker.signals.engine import DEFAULT_WALLET_SCORE, build_signal, signal_token  # noqa: E402
 
 logger = logging.getLogger("shadow")
 

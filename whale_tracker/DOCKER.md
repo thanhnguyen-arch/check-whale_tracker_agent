@@ -44,7 +44,7 @@ curl -s localhost:8000/health     # {"status":"ok",...}
 Dashboard: mở **http://localhost:8501**.
 
 Dừng: `docker compose down` (dữ liệu Supabase giữ nguyên). Cập nhật code: `docker compose up -d --build`.
-Chạy test trong container backend: `docker compose run --rm --no-deps bot_backend python -m pytest -q`.
+Chạy test trong container backend: `docker compose run --rm --no-deps bot_backend python -m pytest whale_tracker/tests -q`.
 
 ## 3. Tunnel cho webhook Alchemy
 ```bash
@@ -76,7 +76,7 @@ cd whale_tracker && nano .env && chmod 600 .env     # thêm DOMAIN=bot.example.c
 
 # 3. Kiểm tra trước khi chạy (chỉ đọc, không in bí mật)
 docker compose build
-docker compose run --rm --no-deps bot_backend python scripts/preflight.py   # phải "0 blocking problem(s)"
+docker compose run --rm --no-deps bot_backend python -m whale_tracker.scripts.preflight   # phải "0 blocking problem(s)"
 
 # 4. Chạy kèm HTTPS proxy
 docker compose --profile proxy up -d
@@ -95,6 +95,6 @@ Rồi trong Alchemy: webhook loại **Address Activity**, URL `https://bot.examp
 ## Máy không chạy được Docker Desktop (macOS 13)
 Docker Desktop bản hiện tại không mở được trên macOS 13. Hãy chạy compose trên VPS (Docker Engine + plugin compose), hoặc dùng bản Docker Desktop cũ còn hỗ trợ macOS 13, hoặc chạy không qua Docker:
 ```bash
-venv/bin/uvicorn main:app --host 127.0.0.1 --port 8000     # backend
+./run_backend.sh                                            # backend, http://127.0.0.1:8000
 dashboard/run_dashboard.sh                                 # dashboard, http://127.0.0.1:8501
 ```

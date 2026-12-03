@@ -4,9 +4,9 @@ import html
 import logging
 from typing import Dict, List, Optional, Any
 
-from chains import chain_tag, explorer_link
-from observability.metrics import EVENT_PROCESSING_LATENCY, EVENT_TO_NOTIFY, NOTIFICATIONS, seconds_since
-from pipeline.token_meta import get_token_info
+from whale_tracker.core.chains import chain_tag, explorer_link
+from whale_tracker.observability.metrics import EVENT_PROCESSING_LATENCY, EVENT_TO_NOTIFY, NOTIFICATIONS, seconds_since
+from whale_tracker.pipeline.token_meta import get_token_info
 
 logger = logging.getLogger(__name__)
 

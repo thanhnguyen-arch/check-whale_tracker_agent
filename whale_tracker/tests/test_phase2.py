@@ -5,19 +5,19 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-import config
-import pipeline.tx_lookup as tx_lookup
-import pricing.dexscreener as dex
-import telegram_bot
-from tests.botutil import call
-from tests.dbutil import make_db, q1
-from models import PricedTrade, TradeCandidate
-from pipeline.classifier import classify_trades
-from chains import is_stablecoin
-from pipeline.orchestrator import process_raw_event
-from pricing.service import price_trade_async
-from signals.engine import evaluate_trade
-from signals.filters import UNPRICED_TAG, apply_filters
+from whale_tracker.core import config
+import whale_tracker.pipeline.tx_lookup as tx_lookup
+import whale_tracker.pricing.dexscreener as dex
+from whale_tracker.bot import telegram_bot
+from whale_tracker.tests.botutil import call
+from whale_tracker.tests.dbutil import make_db, q1
+from whale_tracker.models import PricedTrade, TradeCandidate
+from whale_tracker.pipeline.classifier import classify_trades
+from whale_tracker.core.chains import is_stablecoin
+from whale_tracker.pipeline.orchestrator import process_raw_event
+from whale_tracker.pricing.service import price_trade_async
+from whale_tracker.signals.engine import evaluate_trade
+from whale_tracker.signals.filters import UNPRICED_TAG, apply_filters
 
 CHAIN = "ethereum"
 UNKNOWN = "0x" + "e" * 40
@@ -117,7 +117,7 @@ def test_dex_no_pairs_returns_none():
 
 
 def test_price_trade_async_values_unknown_token_via_dex():
-    from pipeline.token_meta import cache_token
+    from whale_tracker.pipeline.token_meta import cache_token
     cache_token(UNKNOWN, "XYZ", 6, chain=CHAIN)
     c = cand(POOL)
     c.token_in_addr = "0x" + "7" * 40  # neither side stable

@@ -3,9 +3,9 @@ import html
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional
 
-from chains import chain_tag
-from database import as_utc
-from pipeline.token_meta import get_token_info
+from whale_tracker.core.chains import chain_tag
+from whale_tracker.db import as_utc
+from whale_tracker.pipeline.token_meta import get_token_info
 
 HORIZONS = ("1h", "24h", "7d")
 WIN_RATE_HORIZONS = ("1h", "24h")

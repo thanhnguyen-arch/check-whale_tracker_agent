@@ -10,9 +10,9 @@ import pytest
 import yaml
 from dotenv import dotenv_values
 
-import config
-import telegram_bot
-from tests.dbutil import make_db
+from whale_tracker.core import config
+from whale_tracker.bot import telegram_bot
+from whale_tracker.tests.dbutil import make_db
 
 ROOT = Path(__file__).resolve().parent.parent
 COMPOSE = yaml.safe_load((ROOT / "docker-compose.yml").read_text())
@@ -93,10 +93,21 @@ def import_closure(entry_files):
             continue
         seen.add(f)
         for node in ast.walk(ast.parse(f.read_text())):
-            names = [a.name for a in node.names] if isinstance(node, ast.Import) else \
-                [node.module] if isinstance(node, ast.ImportFrom) and node.module and not node.level else []
+            if isinstance(node, ast.Import):
+                names = [a.name for a in node.names]
+            elif isinstance(node, ast.ImportFrom) and node.module and not node.level:
+                names = [node.module] + [f"{node.module}.{a.name}" for a in node.names]
+            else:
+                names = []
             for name in names:
                 parts = name.split(".")
+                if parts and parts[0] == "whale_tracker":
+                    parts = parts[1:]
+                    root_init = ROOT / "__init__.py"
+                    if root_init.exists():
+                        todo.append(root_init)
+                if not parts:
+                    continue
                 for candidate in (ROOT.joinpath(*parts).with_suffix(".py"), ROOT.joinpath(*parts, "__init__.py"),
                                   f.parent / f"{name}.py"):
                     if candidate.exists():
@@ -129,7 +140,7 @@ def test_every_backend_module_the_dashboard_imports_is_copied_into_its_image():
     covered = lambda path: path in copied or any(path.startswith(c) for c in copied if c.endswith("/"))
     missing = sorted(p for p in needed if not covered(p))
     assert missing == [], f"imported by the dashboard but not COPYed into its image: {missing}"
-    assert {"config.py", "chains.py", "database.py", "pipeline/token_meta.py"} <= needed      # the closure is really being computed
+    assert {"core/config.py", "core/chains.py", "db/connection.py", "db/repositories.py", "pipeline/token_meta.py"} <= needed
 
 
 def requirement_names(path):

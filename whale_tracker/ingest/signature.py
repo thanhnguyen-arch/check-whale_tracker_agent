@@ -1,15 +1,19 @@
-"""HMAC-SHA256 signature verification for Alchemy webhooks"""
-import hmac
+"""HMAC-SHA256 signature verification for Alchemy webhooks."""
 import hashlib
+import hmac
 import logging
-from typing import Optional
+from typing import Optional, Union
 
 logger = logging.getLogger(__name__)
 
 
-def verify_alchemy_signature(body: bytes, signature: str, signing_key: str) -> bool:
+def verify_alchemy_signature(
+    body: Union[bytes, bytearray, memoryview],
+    signature: Optional[str],
+    signing_key: Optional[str],
+) -> bool:
     """
-    Verify that an Alchemy webhook payload has a valid signature.
+    Verify that an Alchemy webhook payload has a valid HMAC-SHA256 signature.
 
     Args:
         body: Raw request body bytes (never parse JSON before this)
@@ -20,23 +24,36 @@ def verify_alchemy_signature(body: bytes, signature: str, signing_key: str) -> b
     Returns:
         True if signature is valid, False otherwise
     """
-    if not signature or not signing_key:
+    if not isinstance(body, (bytes, bytearray, memoryview)):
+        logger.warning("Invalid body type for signature verification")
+        return False
+
+    if not isinstance(signature, str) or not isinstance(signing_key, str):
+        logger.warning("Missing signature or signing key")
+        return False
+
+    sig_clean = signature.strip()
+    key_clean = signing_key.strip()
+    if not sig_clean or not key_clean:
         logger.warning("Missing signature or signing key")
         return False
 
     try:
-        # Compute expected signature: HMAC-SHA256(signing_key, body), then hex-encode
         expected_sig = hmac.new(
-            signing_key.encode(),
-            body,
-            hashlib.sha256
+            key_clean.encode("utf-8"),
+            bytes(body),
+            hashlib.sha256,
         ).hexdigest()
 
-        received = signature[2:] if signature[:2].lower() == "0x" else signature
+        received = sig_clean[2:] if sig_clean[:2].lower() == "0x" else sig_clean
+        if not received.isascii():
+            return False
 
-        # Compare with constant-time comparison to prevent timing attacks
-        return hmac.compare_digest(expected_sig, received.lower())
-
-    except Exception as e:
-        logger.error(f"Signature verification error: {e}")
+        # Constant-time comparison on ASCII bytes to prevent timing attacks and non-ASCII TypeError
+        return hmac.compare_digest(
+            expected_sig.encode("ascii"),
+            received.lower().encode("ascii"),
+        )
+    except Exception:
+        logger.error("Signature verification failed due to unexpected input error")
         return False

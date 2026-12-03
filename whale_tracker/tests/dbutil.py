@@ -2,7 +2,7 @@
 import asyncio
 from typing import List, Optional, Tuple
 
-from database import Database
+from whale_tracker.db import Database
 
 
 def make_db(path) -> Database:

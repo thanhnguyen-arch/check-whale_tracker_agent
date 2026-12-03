@@ -4,7 +4,7 @@ from typing import List
 
 import httpx
 
-import config
+from whale_tracker.core import config
 
 logger = logging.getLogger(__name__)
 

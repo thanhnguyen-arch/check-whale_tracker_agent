@@ -8,12 +8,12 @@ from pathlib import Path
 import pytest
 from sqlalchemy import update
 
-import config
-from database import Database, Signal
-from ingest.worker import WebhookWorker
-from notify.notifier import Notifier
-from signals.aggregation_engine import AggregationEngine, Stake, compute_strength
-from tests.dbutil import make_db, q, q1
+from whale_tracker.core import config
+from whale_tracker.db import Database, Signal
+from whale_tracker.ingest.worker import WebhookWorker
+from whale_tracker.notify.notifier import Notifier
+from whale_tracker.signals.aggregation_engine import AggregationEngine, Stake, compute_strength
+from whale_tracker.tests.dbutil import make_db, q, q1
 
 ROOT = Path(__file__).resolve().parent.parent
 T0 = datetime(2026, 10, 20, 12, 0, tzinfo=timezone.utc)
@@ -320,8 +320,8 @@ def test_window_is_configurable(tmp_path):
 def test_config_names_and_validation(monkeypatch):
     base = {"PATH": os.environ["PATH"], "TELEGRAM_TOKEN": "", "ALLOWED_CHAT_IDS": "", "WEBHOOKS_JSON": "{}",
             "ALCHEMY_API_KEY": "", "ALCHEMY_AUTH_TOKEN": "", "DATABASE_URL": ""}
-    code = "import config; print(config.WINDOW_SIZE_MINUTES, config.CONSENSUS_MIN_WALLETS)"
-    run_cfg = lambda extra: subprocess.run([sys.executable, "-c", code], cwd=ROOT, env={**base, **extra},
+    code = "from whale_tracker.core import config; print(config.WINDOW_SIZE_MINUTES, config.CONSENSUS_MIN_WALLETS)"
+    run_cfg = lambda extra: subprocess.run([sys.executable, "-c", code], cwd=ROOT.parent, env={**base, **extra},
                                            capture_output=True, text=True).stdout.split()
     assert run_cfg({}) == ["15", "3"]
     assert run_cfg({"WINDOW_SIZE_MINUTES": "7", "CONSENSUS_MIN_WALLETS": "4"}) == ["7", "4"]

@@ -15,14 +15,14 @@ from prometheus_client import REGISTRY
 from sqlalchemy import update
 from telegram.error import TelegramError
 
-import config
-from database import Database, RawEvent, Signal, as_utc
-from ingest import webhook
-from ingest.worker import WebhookWorker
-from notify.notifier import Notifier
-from observability.metrics import router as metrics_router
-from tests.dbutil import make_db, q1, x
-from tests.test_aggregation import Sink, add, engine, minutes, submit
+from whale_tracker.core import config
+from whale_tracker.db import Database, RawEvent, Signal, as_utc
+from whale_tracker.ingest import webhook
+from whale_tracker.ingest.worker import WebhookWorker
+from whale_tracker.notify.notifier import Notifier
+from whale_tracker.observability.metrics import router as metrics_router
+from whale_tracker.tests.dbutil import make_db, q1, x
+from whale_tracker.tests.test_aggregation import Sink, add, engine, minutes, submit
 
 WALLET = "0x" + "1" * 40
 POOL = "0x" + "9" * 40

@@ -8,19 +8,19 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from sqlalchemy.engine import Connection
 
-import config
-import telegram_bot
-from tests.botutil import call
-from chains import chain_tag
-from database import Database
-from ingest.worker import WebhookWorker
-from models import NormalizedTransfer, PricedTrade
-from notify.notifier import Notifier
-from pipeline.orchestrator import remember_decimals
-from pipeline.token_meta import cache_token, get_token_info
-from signals.aggregation_engine import ConsensusAlert, Stake
-from signals.engine import evaluate_trade
-from tests.dbutil import make_db, q, q1, x
+from whale_tracker.core import config
+from whale_tracker.bot import telegram_bot
+from whale_tracker.tests.botutil import call
+from whale_tracker.core.chains import chain_tag
+from whale_tracker.db import Database
+from whale_tracker.ingest.worker import WebhookWorker
+from whale_tracker.models import NormalizedTransfer, PricedTrade
+from whale_tracker.notify.notifier import Notifier
+from whale_tracker.pipeline.orchestrator import remember_decimals
+from whale_tracker.pipeline.token_meta import cache_token, get_token_info
+from whale_tracker.signals.aggregation_engine import ConsensusAlert, Stake
+from whale_tracker.signals.engine import evaluate_trade
+from whale_tracker.tests.dbutil import make_db, q, q1, x
 
 ROOT = Path(__file__).resolve().parent.parent
 ADDR = "0x" + "a" * 40
@@ -265,8 +265,8 @@ def test_chain_tag_helper():
 
 
 def test_held_signals_released_later_keep_their_tag(tmp_path):
-    from signals.aggregation_engine import AggregationEngine
-    from tests.test_aggregation import Sink, add, minutes
+    from whale_tracker.signals.aggregation_engine import AggregationEngine
+    from whale_tracker.tests.test_aggregation import Sink, add, minutes
 
     db = make_db(tmp_path / "t.db")
 
@@ -317,9 +317,9 @@ def test_decimals_learned_from_payloads_are_remembered_per_chain():
 
 def test_pricing_the_same_raw_amount_gives_chain_specific_values():
     """The visible effect of the old shared cache: the second chain was valued with the first chain's decimals."""
-    import pricing.dexscreener as dex
-    from models import TradeCandidate
-    from pricing.service import price_trade_async
+    import whale_tracker.pricing.dexscreener as dex
+    from whale_tracker.models import TradeCandidate
+    from whale_tracker.pricing.service import price_trade_async
 
     def candidate(chain):
         return TradeCandidate(chain=chain, tx_hash="0x1", wallet_addr=ADDR, trade_type="swap", side="buy",

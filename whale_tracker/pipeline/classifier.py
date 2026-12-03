@@ -2,8 +2,8 @@
 import logging
 from typing import List, Dict, Set
 
-from models import TradeCandidate
-from pipeline.labels import get_label_type
+from whale_tracker.models import TradeCandidate
+from whale_tracker.pipeline.labels import get_label_type
 
 logger = logging.getLogger(__name__)
 

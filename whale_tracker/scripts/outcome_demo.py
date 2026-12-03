@@ -13,13 +13,13 @@ import tempfile
 from datetime import timedelta
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 from sqlalchemy import update  # noqa: E402
 
-from database import Database, Signal, utcnow  # noqa: E402
-from tracking.report import build_report, format_report  # noqa: E402
-from tracking.scheduler import OutcomeScheduler  # noqa: E402
+from whale_tracker.db import Database, Signal, utcnow  # noqa: E402
+from whale_tracker.tracking.report import build_report, format_report  # noqa: E402
+from whale_tracker.tracking.scheduler import OutcomeScheduler  # noqa: E402
 
 TOKEN_A = "0x" + "a" * 40   # bought at $10
 TOKEN_B = "0x" + "b" * 40   # sold at $2.00

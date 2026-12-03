@@ -33,7 +33,7 @@ AGGREGATION_HOLD_SINGLES=false   # chỉ để test: gửi alert lẻ ngay (mặ
 
 ## 2. Chạy server (port 8000)
 ```bash
-venv/bin/uvicorn main:app --host 127.0.0.1 --port 8000
+./run_backend.sh        # = python -m uvicorn whale_tracker.api.main:app, chạy từ thư mục cha
 ```
 Thiếu biến nào server tự thoát ngay và in rõ biến đó. Kiểm tra: `curl localhost:8000/health` → `"bot":"running","worker":"running"`.
 
@@ -55,6 +55,7 @@ Dashboard → **Webhooks** → **Create Webhook** → loại **Address Activity*
 ```bash
 venv/bin/python scripts/fake_webhook.py http://localhost:8000 arbitrum valid     # mong đợi 200
 venv/bin/python scripts/fake_webhook.py http://localhost:8000 arbitrum invalid   # mong đợi 401
+# (chạy từ thư mục whale_tracker/; script tự thêm thư mục cha vào sys.path)
 ```
 Rồi trong Telegram: `/status`, sau đó `/add <địa chỉ ví> arbitrum`. Lệnh này kéo lịch sử ERC-20 của ví từ Etherscan (cần `ETHERSCAN_API_KEY`, xem `.env.example`; có thể mất vài phút với ví hoạt động nhiều), tính FIFO, chấm điểm rồi mới đăng ký ví lên webhook. BSC cần gói Etherscan trả phí.
 **`/add` không chặn bot:** bot trả lời ngay "Đã nhận yêu cầu theo dõi ví...", việc đồng bộ chạy nền và bot nhắn lần hai khi xong (hoặc nêu rõ lỗi). Trong lúc chờ vẫn dùng các lệnh khác bình thường.

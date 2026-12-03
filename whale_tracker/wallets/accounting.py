@@ -1,7 +1,9 @@
 """
-FIFO accounting for ONE asset: realized PnL, remaining balance and cost basis.
+FIFO accounting for assets and transactional wallet PnL / position updates.
 
     calculate_fifo_metrics(transactions) -> {"realized_pnl", "remaining_amount", "cost_basis", ...}
+    update_wallet_pnl_locked(db, wallet_id, chain) -> atomic SELECT ... FOR UPDATE recalculation
+    record_trade_and_update_pnl(db, ...) -> atomic webhook trade insert + locked PnL recalculation
 
 Money and token amounts are handled as Decimal, never float: a float ledger leaves "dust" lots after
 0.1 + 0.1 + 0.1 - 0.3 and token amounts with 18 decimals do not survive a double. Inputs may be int, float, str or
@@ -31,7 +33,15 @@ from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation, localcontext
-from typing import Any, Callable, Deque, Dict, Iterable, List, Optional
+from typing import TYPE_CHECKING, Any, Callable, Deque, Dict, Iterable, List, Optional, Tuple
+
+from whale_tracker.core.chains import is_stablecoin
+from whale_tracker.models import ClosedTrade
+from whale_tracker.pipeline.token_meta import get_token_info
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
+    from whale_tracker.db import Database
 
 logger = logging.getLogger(__name__)
 
@@ -44,24 +54,11 @@ PriceResolver = Callable[[Any], Optional[Any]]  # timestamp -> USD price at that
 
 
 @dataclass
-class ClosedTrade:
-    """One completed sale (all the lots it consumed, FIFO). Feeds win rate, profit factor and drawdown."""
-    ts: float                 # unix time of the sale
-    amount: Decimal
-    cost: Decimal             # cost of the lots consumed
-    proceeds: Decimal
-    estimated: bool           # some consumed lot had an estimated (not observed) cost
-
-    @property
-    def pnl(self) -> Decimal:
-        return self.proceeds - self.cost
-
-
-@dataclass
 class _Lot:
     amount: Decimal
     unit_cost: Decimal
     estimated: bool
+    opened_ts: float = 0.0
 
 
 def _to_decimal(value: Any) -> Optional[Decimal]:
@@ -95,7 +92,7 @@ def _ordered(transactions: Iterable[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return txs
 
 
-def _price_for(tx: Dict[str, Any], resolver: Optional[PriceResolver]):
+def _price_for(tx: Dict[str, Any], resolver: Optional[PriceResolver]) -> Tuple[Optional[Decimal], bool]:
     """(price, estimated) for a transaction: its own price if valid, else the resolver's, else (None, True)."""
     given = _to_decimal(tx.get("price"))
     if given is not None and given >= 0:
@@ -131,8 +128,8 @@ def calculate_fifo_metrics(transactions: Iterable[Dict[str, Any]],
         for tx in _ordered(transactions):
             side = str(tx.get("side", "")).lower()
             amount = _to_decimal(tx.get("amount"))
-            if side not in ACQUISITIONS + DISPOSALS or amount is None or amount <= 0 \
-                    or _timestamp_key(tx.get("timestamp")) is None:
+            ts_key = _timestamp_key(tx.get("timestamp"))
+            if side not in ACQUISITIONS + DISPOSALS or amount is None or amount <= 0 or ts_key is None:
                 logger.warning(f"Skipping invalid transaction: {tx!r}")
                 skipped += 1
                 continue
@@ -143,7 +140,7 @@ def calculate_fifo_metrics(transactions: Iterable[Dict[str, Any]],
                 if price is None:
                     price = ZERO  # unknown cost: zero, and say so
                 estimated_cost |= price_estimated
-                inventory.append(_Lot(amount, price, price_estimated))
+                inventory.append(_Lot(amount, price, price_estimated, ts_key))
                 held += amount
                 continue
 
@@ -156,7 +153,7 @@ def calculate_fifo_metrics(transactions: Iterable[Dict[str, Any]],
                     f"Overselling at {tx.get('timestamp')}: {side} of {amount} but only {held} held; "
                     f"capped at {to_remove}, {shortfall} ignored (missing buy or log upstream?)")
 
-            sale_amount = sale_cost = sale_proceeds = ZERO
+            sale_amount = sale_cost = sale_proceeds = weighted_hold = ZERO
             sale_estimated = False
             while to_remove > 0 and inventory:
                 lot = inventory[0]
@@ -173,6 +170,7 @@ def calculate_fifo_metrics(transactions: Iterable[Dict[str, Any]],
                     sale_amount += taken
                     sale_cost += cost
                     sale_proceeds += proceeds
+                    weighted_hold += taken * Decimal(str(max(0.0, ts_key - lot.opened_ts)))
                     sale_estimated |= lot.estimated
                 lot.amount -= taken
                 to_remove -= taken
@@ -182,8 +180,8 @@ def calculate_fifo_metrics(transactions: Iterable[Dict[str, Any]],
 
             # A sale at an unknown price says nothing about performance, so it is not a "closed trade"
             if side == SELL and sale_amount > 0 and price is not None:
-                closed.append(ClosedTrade(_timestamp_key(tx.get("timestamp")), sale_amount, sale_cost,
-                                          sale_proceeds, sale_estimated))
+                hold_secs = float(weighted_hold / sale_amount)
+                closed.append(ClosedTrade(ts_key, sale_amount, sale_cost, sale_proceeds, sale_estimated, hold_secs))
 
         remaining = sum((lot.amount for lot in inventory), ZERO)
         cost_basis = sum((lot.amount * lot.unit_cost for lot in inventory), ZERO)
@@ -210,3 +208,193 @@ def to_plain(metrics: Dict[str, Any]) -> Dict[str, Any]:
         else:
             plain[key] = float(value) if isinstance(value, Decimal) else value
     return plain
+
+
+def _scaled_amount(raw: Any, decimals: int) -> Decimal:
+    return Decimal(int(raw)) / (Decimal(10) ** decimals) if raw not in (None, "") else ZERO
+
+
+def build_wallet_ledgers(
+    trades: List[Dict[str, Any]],
+    chain: str,
+    decimals_seen: Dict[str, int],
+) -> Tuple[Dict[str, List[Dict[str, Any]]], int]:
+    """Convert stored trade rows into per-token FIFO transaction lists (skipping stablecoins & unknown decimals)."""
+    def decimals_of(token: str) -> Optional[int]:
+        known = get_token_info(token, chain)[1]
+        return known if known is not None else decimals_seen.get(token.lower())
+
+    ledgers: Dict[str, List[Dict[str, Any]]] = {}
+    skipped = 0
+
+    def add_leg(token: str, side: str, raw: Any, value: Optional[float], when: Any, estimated: bool) -> None:
+        nonlocal skipped
+        if not token or is_stablecoin(token, chain):
+            return
+        decimals = decimals_of(token)
+        if decimals is None:
+            skipped += 1
+            logger.warning(f"No decimals known for {token} on {chain}: leg skipped")
+            return
+        amount = _scaled_amount(raw, decimals)
+        if amount <= 0:
+            return
+        price = Decimal(str(value)) / amount if value else None
+        ledgers.setdefault(token.lower(), []).append(
+            {"timestamp": when, "side": side, "amount": amount, "price": price, "price_estimated": estimated}
+        )
+
+    for t in trades:
+        value, when = t["value_usd"], t["timestamp"]
+        token_in, token_out = t["token_in"], t["token_out"]
+        if token_in and token_out:
+            add_leg(token_in, SELL, t["amount_in"], value, when, False)
+            add_leg(token_out, BUY, t["amount_out"], value, when, False)
+        elif token_out:
+            add_leg(token_out, TRANSFER_IN, t["amount_out"], value, when, True)
+        elif token_in:
+            add_leg(token_in, TRANSFER_OUT, t["amount_in"], value, when, False)
+    return ledgers, skipped
+
+
+_PERSISTED_FIELDS = (
+    "total_realized_pnl",
+    "current_cost_basis",
+    "is_estimated_cost",
+    "is_estimated_proceeds",
+    "oversold_tokens",
+    "tokens_tracked",
+    "tokens_held",
+    "trades_used",
+    "skipped_legs",
+    "closed_trades",
+    "winning_trades",
+    "win_rate",
+    "avg_holding_seconds",
+)
+
+
+async def _recompute_and_persist_in_session(
+    db: "Database",
+    session: "AsyncSession",
+    wallet_id: int,
+    address: str,
+    chain: str,
+    price_resolvers: Optional[Dict[str, PriceResolver]] = None,
+) -> Dict[str, Any]:
+    """Row-lock wallet metrics & trades (`SELECT ... FOR UPDATE`), compute FIFO state, and upsert in one tx."""
+    # Consistent lock acquisition: caller already locked `wallets`; now lock `wallet_metrics` then `trades`
+    await db.get_wallet_metrics_for_update(session, wallet_id)
+    trades = await db.get_wallet_trades_for_update(session, address, chain)
+    tokens = {t[k] for t in trades for k in ("token_in", "token_out") if t[k]}
+    decimals_seen = await db.get_token_decimals(chain, list(tokens), session=session)
+    ledgers, skipped = build_wallet_ledgers(trades, chain, decimals_seen)
+
+    resolvers = price_resolvers or {}
+    per_token = {
+        token: calculate_fifo_metrics(txs, price_resolver=resolvers.get(token))
+        for token, txs in ledgers.items()
+    }
+    closed = sorted((c for m in per_token.values() for c in m["closed_trades"]), key=lambda c: c.ts)
+    closed_count = len(closed)
+    winning_count = sum(1 for c in closed if c.pnl > 0)
+    win_rate = (winning_count / closed_count) if closed_count > 0 else None  # v11: NULL while closed_trades == 0
+    holds = [c.holding_seconds for c in closed if c.holding_seconds is not None]
+    avg_hold = (sum(holds) / len(holds)) if holds else None
+
+    summary: Dict[str, Any] = {
+        "total_realized_pnl": float(sum((m["realized_pnl"] for m in per_token.values()), ZERO)),
+        "current_cost_basis": float(sum((m["cost_basis"] for m in per_token.values()), ZERO)),
+        "is_estimated_cost": any(m["is_estimated_cost"] for m in per_token.values()),
+        "is_estimated_proceeds": any(m["is_estimated_proceeds"] for m in per_token.values()),
+        "oversold_tokens": sum(1 for m in per_token.values() if m["oversold_amount"] > 0),
+        "tokens_tracked": len(per_token),
+        "tokens_held": sum(1 for m in per_token.values() if m["remaining_amount"] > 0),
+        "trades_used": len(trades),
+        "skipped_legs": skipped,
+        "closed_trades": closed_count,
+        "winning_trades": winning_count,
+        "win_rate": win_rate,
+        "avg_holding_seconds": avg_hold,
+        "tokens": {token: to_plain(m) for token, m in per_token.items()},
+    }
+
+    await db.upsert_wallet_metrics(
+        wallet_id,
+        chain,
+        session=session,
+        **{k: summary[k] for k in _PERSISTED_FIELDS},
+    )
+    return summary
+
+
+async def update_wallet_pnl_locked(
+    db: "Database",
+    wallet_id: int,
+    chain: str,
+    *,
+    price_resolvers: Optional[Dict[str, PriceResolver]] = None,
+) -> Dict[str, Any]:
+    """Atomically recompute and persist wallet balances, positions, and PnL using `SELECT ... FOR UPDATE`."""
+    async with db.wallet_lock_transaction(chain=chain) as session:
+        wallet = await db.get_wallet_for_update(session, wallet_id)
+        if wallet is None:
+            raise ValueError(f"wallet {wallet_id} does not exist")
+        if wallet["chain"] != chain:
+            raise ValueError(f"wallet {wallet_id} is tracked on {wallet['chain']}, not on {chain}")
+
+        return await _recompute_and_persist_in_session(
+            db, session, wallet_id, wallet["address"], chain, price_resolvers=price_resolvers
+        )
+
+
+async def record_trade_and_update_pnl(
+    db: "Database",
+    *,
+    chain: str,
+    tx_hash: str,
+    wallet_addr: str,
+    trade_type: str,
+    token_in: str,
+    token_out: str,
+    amount_in: str,
+    amount_out: str,
+    price_usd: Optional[float],
+    value_usd: Optional[float],
+    price_source: Optional[str] = None,
+    liquidity_usd: Optional[float] = None,
+    confidence: str = "none",
+    timestamp: Optional[datetime] = None,
+    block_number: Optional[int] = None,
+) -> Tuple[Optional[int], Optional[Dict[str, Any]]]:
+    """Save an incoming webhook trade and atomically update wallet PnL/positions under `SELECT ... FOR UPDATE`.
+
+    Concurrent webhooks for the same wallet/token block on the wallet row lock inside a single DB transaction,
+    preventing lost updates or overwritten positions.
+    """
+    addr = wallet_addr.lower()
+    async with db.wallet_lock_transaction(chain=chain) as session:
+        wallet = await db.get_wallet_by_address_for_update(session, addr, chain)
+        trade_id = await db.save_trade(
+            chain=chain,
+            tx_hash=tx_hash,
+            wallet_addr=addr,
+            trade_type=trade_type,
+            token_in=token_in,
+            token_out=token_out,
+            amount_in=amount_in,
+            amount_out=amount_out,
+            price_usd=price_usd,
+            value_usd=value_usd,
+            price_source=price_source,
+            liquidity_usd=liquidity_usd,
+            confidence=confidence,
+            timestamp=timestamp,
+            block_number=block_number,
+            session=session,
+        )
+        if trade_id is None or wallet is None:
+            return trade_id, None
+
+        metrics = await _recompute_and_persist_in_session(db, session, wallet["id"], addr, chain)
+        return trade_id, metrics

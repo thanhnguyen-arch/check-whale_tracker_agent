@@ -9,20 +9,20 @@ from unittest.mock import AsyncMock, patch
 import httpx
 import pytest
 
-import config
-import pricing.historical as historical
-import telegram_bot
-from tests.botutil import call
-import wallets.historical_ingestion as ing
-from database import Database
-from log_utils import RedactingFilter, redact
-from pricing.historical import HistoricalPriceProvider
-from tests.dbutil import make_db, q, q1, project_py
-from wallets.historical_ingestion import (
+from whale_tracker.core import config
+import whale_tracker.pricing.historical as historical
+from whale_tracker.bot import telegram_bot
+from whale_tracker.tests.botutil import call
+import whale_tracker.wallets.historical_ingestion as ing
+from whale_tracker.db import Database
+from whale_tracker.core.log_utils import RedactingFilter, redact
+from whale_tracker.pricing.historical import HistoricalPriceProvider
+from whale_tracker.tests.dbutil import make_db, q, q1, project_py
+from whale_tracker.wallets.historical_ingestion import (
     ExplorerAuthError, ExplorerClient, ExplorerError, ExplorerNotConfigured, ExplorerUnsupportedChain,
     backfill_wallet, rows_to_transfers,
 )
-from wallets.pnl_service import calculate_wallet_pnl
+from whale_tracker.wallets.pnl_service import calculate_wallet_pnl
 
 ROOT = Path(__file__).resolve().parent.parent
 WALLET = "0x" + "1" * 40
@@ -203,7 +203,7 @@ def test_an_unpriced_deposit_that_was_skipped_is_healed_by_the_balance_check(tmp
 
 
 def test_scoring_runs_on_the_single_accounting_path(tmp_path):
-    from wallets.evaluate import score_wallet_address
+    from whale_tracker.wallets.evaluate import score_wallet_address
     chain = wallet_that_held_tokens_before()
     db = make_db(tmp_path / "t.db")
     prov, prov_patch = provider(250.0)

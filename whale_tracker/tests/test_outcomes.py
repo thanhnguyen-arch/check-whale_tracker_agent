@@ -7,15 +7,15 @@ import httpx
 import pytest
 from sqlalchemy import update
 
-import config
-import pricing.dexscreener as dex
-import telegram_bot
-from database import OUTCOME_HORIZONS, Database, Signal
-from chains import wrapped_native
-from tests.dbutil import make_db, q, q1
-from tracking.price_fetcher import PriceFetcher
-from tracking.report import build_report, directional_pnl, format_report
-from tracking.scheduler import OutcomeScheduler, pct_change
+from whale_tracker.core import config
+import whale_tracker.pricing.dexscreener as dex
+from whale_tracker.bot import telegram_bot
+from whale_tracker.db import OUTCOME_HORIZONS, Database, Signal
+from whale_tracker.core.chains import wrapped_native
+from whale_tracker.tests.dbutil import make_db, q, q1
+from whale_tracker.tracking.price_fetcher import PriceFetcher
+from whale_tracker.tracking.report import build_report, directional_pnl, format_report
+from whale_tracker.tracking.scheduler import OutcomeScheduler, pct_change
 
 NOW = datetime(2026, 10, 20, 12, 0, tzinfo=timezone.utc)
 TOKEN = "0x" + "a" * 40

@@ -7,12 +7,12 @@ import socket
 import uuid
 from typing import Dict, Optional
 
-import config
-from database import Database, extract_tx_hash
-from log_utils import log_context
-from observability.metrics import EVENTS_PROCESSED, PIPELINE_DURATION, seconds_since
-from pipeline.orchestrator import process_raw_event
-from signals.engine import evaluate_trade
+from whale_tracker.core import config
+from whale_tracker.db import Database, extract_tx_hash
+from whale_tracker.core.log_utils import log_context
+from whale_tracker.observability.metrics import EVENTS_PROCESSED, PIPELINE_DURATION, seconds_since
+from whale_tracker.pipeline.orchestrator import process_raw_event
+from whale_tracker.signals.engine import evaluate_trade
 
 logger = logging.getLogger(__name__)
 

@@ -2,12 +2,12 @@ import asyncio
 import json
 from pathlib import Path
 
-from tests.dbutil import make_db, q1
-from database import Database
-from pipeline.classifier import classify_trades
-from pipeline.labels import load_labels
-from pipeline.netflow import compute_netflows
-from pipeline.normalizer import normalize_alchemy_payload, synthetic_log_index
+from whale_tracker.tests.dbutil import make_db, q1
+from whale_tracker.db import Database
+from whale_tracker.pipeline.classifier import classify_trades
+from whale_tracker.pipeline.labels import load_labels
+from whale_tracker.pipeline.netflow import compute_netflows
+from whale_tracker.pipeline.normalizer import normalize_alchemy_payload, synthetic_log_index
 
 WALLET = "0x" + "a" * 40
 OTHER = "0x" + "d" * 40

@@ -11,12 +11,12 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.pool import NullPool, QueuePool
 from sqlalchemy.schema import CreateIndex, CreateTable
 
-import config
-import database as dbmod
-from database import (
+from whale_tracker.core import config
+import whale_tracker.db as dbmod
+from whale_tracker.db import (
     Base, Database, Trade, Wallet, as_utc, build_engine_config, to_async_url, utcnow,
 )
-from tests.dbutil import make_db, q, q1, x, project_py
+from whale_tracker.tests.dbutil import make_db, q, q1, x, project_py
 
 ROOT = Path(__file__).resolve().parent.parent
 PG = "postgresql://postgres:s3cret@db.tekoyuzxebwtmwufheeb.supabase.co:5432/postgres"
@@ -239,7 +239,8 @@ def test_set_wallet_status_reports_whether_a_row_matched():
 
 
 def test_no_thread_offloading_remains():
-    assert "to_thread" not in (ROOT / "database.py").read_text()
+    assert "to_thread" not in (ROOT / "db" / "connection.py").read_text()
+    assert "to_thread" not in (ROOT / "db" / "repositories.py").read_text()
     offenders = [p.name for p in project_py(ROOT)
                  if "venv" not in p.parts and "tests" not in p.parts and "to_thread" in p.read_text()]
     assert offenders == []

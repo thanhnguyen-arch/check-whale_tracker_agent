@@ -26,9 +26,9 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 import httpx
 
-from mempool.decoder import SwapIntent, decode_swap
-from mempool.holdbuffer import HoldBuffer
-from mempool.pingpong import PingPongDetector, Verdict
+from whale_tracker.mempool.decoder import SwapIntent, decode_swap
+from whale_tracker.mempool.holdbuffer import HoldBuffer
+from whale_tracker.mempool.pingpong import PingPongDetector, Verdict
 
 logger = logging.getLogger(__name__)
 
@@ -241,8 +241,8 @@ async def stream_forever(ws_url: str, routers: list, pipeline: MempoolPipeline, 
 async def main() -> None:
     import redis.asyncio as aioredis
 
-    import config
-    from database import Database
+    from whale_tracker.core import config
+    from whale_tracker.db import Database
 
     ws_url = config.MEMPOOL_WS_URL or f"wss://eth-mainnet.g.alchemy.com/v2/{config.ALCHEMY_API_KEY}"
     if not config.MEMPOOL_WS_URL and not config.ALCHEMY_API_KEY:

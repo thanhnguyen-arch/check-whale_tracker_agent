@@ -1,9 +1,9 @@
 import asyncio
 import json
 
-from tests.dbutil import q1
-from database import Database
-from ingest.worker import WebhookWorker
+from whale_tracker.tests.dbutil import q1
+from whale_tracker.db import Database
+from whale_tracker.ingest.worker import WebhookWorker
 
 WALLET = "0x" + "a" * 40
 POOL = "0x" + "b" * 40
@@ -36,7 +36,7 @@ class FakeNotifier:
 
 
 async def _run(tmp_path, payloads, max_alerts=10):
-    import config
+    from whale_tracker.core import config
     config.MAX_ALERTS_PER_WALLET_PER_HOUR = max_alerts
     db = Database(str(tmp_path / "t.db"))
     await db.init()
@@ -84,6 +84,6 @@ def test_hourly_cap(tmp_path):
 def test_replay_is_idempotent(tmp_path):
     db, n = asyncio.run(_run(tmp_path, [swap_payload(100_000)]))
     async def again():
-        from pipeline.orchestrator import process_raw_event
+        from whale_tracker.pipeline.orchestrator import process_raw_event
         return await process_raw_event(1, swap_payload(100_000), "ethereum", db, {}, {WALLET})
     assert asyncio.run(again()) == []

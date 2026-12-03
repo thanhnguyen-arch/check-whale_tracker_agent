@@ -8,14 +8,14 @@ update_wallet_pnl() reads the same table through the same FIFO. There is no seco
 import time
 from typing import Dict, Optional
 
-from database import Database
-from pipeline.labels import get_label_type
-from pricing.historical import HistoricalPriceProvider
-from wallets.exclusion import exclusion_reason
-from wallets.historical_ingestion import ExplorerClient, backfill_wallet
-from wallets.metrics import compute_metrics
-from wallets.pnl_service import calculate_wallet_pnl
-from wallets.scorer import score_wallet
+from whale_tracker.db import Database
+from whale_tracker.pipeline.labels import get_label_type
+from whale_tracker.pricing.historical import HistoricalPriceProvider
+from whale_tracker.wallets.exclusion import exclusion_reason
+from whale_tracker.wallets.historical_ingestion import ExplorerClient, backfill_wallet
+from whale_tracker.wallets.metrics import compute_metrics
+from whale_tracker.wallets.pnl_service import calculate_wallet_pnl
+from whale_tracker.wallets.scorer import score_wallet
 
 
 async def score_wallet_address(db: Database, chain: str, address: str, labels: Dict[str, str], *,

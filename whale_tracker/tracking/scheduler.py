@@ -5,9 +5,9 @@ from collections import defaultdict
 from datetime import datetime
 from typing import Dict, List, Optional
 
-import config
-from database import OUTCOME_HORIZONS, Database, as_utc, utcnow
-from tracking.price_fetcher import PriceFetcher
+from whale_tracker.core import config
+from whale_tracker.db import OUTCOME_HORIZONS, Database, as_utc, utcnow
+from whale_tracker.tracking.price_fetcher import PriceFetcher
 
 logger = logging.getLogger(__name__)
 

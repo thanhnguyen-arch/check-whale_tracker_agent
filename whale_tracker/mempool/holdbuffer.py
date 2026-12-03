@@ -19,7 +19,7 @@ import heapq
 import itertools
 from typing import Dict, List, Tuple
 
-from mempool.decoder import SwapIntent
+from whale_tracker.mempool.decoder import SwapIntent
 
 
 class HoldBuffer:

@@ -6,11 +6,11 @@ import json
 import logging
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
-from database import Database
-from pipeline.labels import load_labels
-from pipeline.orchestrator import process_raw_event
+from whale_tracker.db import Database
+from whale_tracker.pipeline.labels import load_labels
+from whale_tracker.pipeline.orchestrator import process_raw_event
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)

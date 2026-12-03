@@ -13,14 +13,15 @@ serialized with a lock, which assumes ONE app process (Telegram polling already 
 import asyncio
 import logging
 import math
-from dataclasses import dataclass, field
+import weakref
 from datetime import datetime, timedelta
-from typing import Awaitable, Callable, Dict, List, Optional
+from typing import Awaitable, Callable, Dict, Iterable, List, Optional, Tuple
 
-import config
-from database import Database, as_utc, utcnow
-from log_utils import log_context
-from observability.metrics import CONSENSUS
+from whale_tracker.core import config
+from whale_tracker.core.log_utils import log_context
+from whale_tracker.db import Database, as_utc, utcnow
+from whale_tracker.models import ConsensusAlert, Stake
+from whale_tracker.observability.metrics import CONSENSUS
 
 logger = logging.getLogger(__name__)
 
@@ -28,36 +29,6 @@ DEFAULT_WALLET_SCORE = 50.0
 STRENGTH_LEVELS = ("LOW", "MEDIUM", "HIGH")
 MEDIUM_FROM, HIGH_FROM = 5.0, 7.5          # strength_score cut-offs (scale 0-10)
 VOLUME_FLOOR_USD = 10_000                   # volume below this adds nothing to the strength
-
-
-@dataclass
-class Stake:
-    """One wallet's participation in the window."""
-    wallet_id: Optional[int]
-    wallet_addr: str
-    wallet_score: float          # 0-100 reputation; unscored wallets count as 50
-    usd: float                   # summed value of its signals in the window (unpriced counts 0)
-    signal_ids: List[int] = field(default_factory=list)
-
-
-@dataclass
-class ConsensusAlert:
-    chain: str
-    token_addr: str
-    side: str
-    strength: str                # LOW / MEDIUM / HIGH
-    strength_score: float
-    wallet_count: int
-    total_usd: float
-    stakes: List[Stake]
-    window_minutes: int
-    group_key: str
-    first_seen: datetime
-    last_seen: datetime
-    upgraded: bool = False       # True when this raises the strength of an already-announced consensus
-    event_at: Optional[datetime] = None  # on-chain time of the trade that triggered this alert (latency start)
-    received_at: Optional[datetime] = None  # when the webhook that triggered it reached us
-    signal_ids: List[int] = field(default_factory=list)
 
 
 def compute_strength(stakes: List[Stake]) -> tuple:
@@ -103,9 +74,17 @@ class AggregationEngine:
         self.hold_singles = config.AGGREGATION_HOLD_SINGLES if hold_singles is None else hold_singles
         self.enabled = config.AGGREGATION_ENABLED if enabled is None else enabled
         self.flush_interval = config.AGGREGATION_FLUSH_INTERVAL_SECONDS if flush_interval is None else flush_interval
-        self._lock = asyncio.Lock()
+        self._locks: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock]" = weakref.WeakKeyDictionary()
         self._task: Optional[asyncio.Task] = None
         self.running = False
+
+    def _get_lock(self) -> asyncio.Lock:
+        loop = asyncio.get_running_loop()
+        lock = self._locks.get(loop)
+        if lock is None:
+            lock = asyncio.Lock()
+            self._locks[loop] = lock
+        return lock
 
     # --- lifecycle: the sweeper releases held signals whose window closed without consensus
 
@@ -136,64 +115,164 @@ class AggregationEngine:
                 logger.error(f"Aggregation sweep failed: {type(e).__name__}: {e}", exc_info=True)
             await asyncio.sleep(self.flush_interval)
 
-    # --- the decision
+    # --- the decision (batched across wallets/tokens to eliminate N+1 DB round-trips)
 
     async def submit(self, signal: Dict, now: Optional[datetime] = None) -> None:
-        """Called once per new signal. Either holds it, folds it into a consensus, or sends it."""
-        async with self._lock:
-            now = as_utc(now) or utcnow()
-            sid, side = signal["signal_id"], signal.get("side")
+        """Called per new signal. Delegates to `submit_batch` so DB round-trips stay batched."""
+        await self.submit_batch([signal], now=now)
 
-            if not self.enabled or side not in ("buy", "sell"):
-                await self._send_single(signal, now)           # no direction -> nothing to agree on
+    async def submit_batch(self, signals: Iterable[Dict], now: Optional[datetime] = None) -> None:
+        """Process one or many signals across multiple wallets/tokens in at most 2 batch DB round-trips."""
+        items = list(signals)
+        if not items:
+            return
+
+        async with self._get_lock():
+            now_utc = as_utc(now) or utcnow()
+            passthrough: List[Dict] = []
+            directional: List[Dict] = []
+            for sig in items:
+                if not self.enabled or sig.get("side") not in ("buy", "sell"):
+                    passthrough.append(sig)
+                else:
+                    directional.append(sig)
+
+            if passthrough:
+                await self.db.set_signal_state([s["signal_id"] for s in passthrough], "sent", now_utc)
+                for sig in passthrough:
+                    await self._emit_signal(sig)
+
+            if not directional:
                 return
 
-            key = (signal["chain"], signal["token_addr"], side)
-            since = now - self.window
-            with log_context(tx_hash=None, wallet=signal.get("wallet_addr")):
-                await self.db.set_signal_state([sid], "held", now)
-                rows = await self.db.get_window_signals(*key, since)
-                stakes = _stakes(rows)
-                active = await self.db.latest_consensus(*key, since)
+            since = now_utc - self.window
+            by_key: Dict[Tuple[str, str, str], List[Dict]] = {}
+            hold_ids: List[int] = []
+            for sig in directional:
+                key = (sig["chain"], sig["token_addr"], sig["side"])
+                by_key.setdefault(key, []).append(sig)
+                hold_ids.append(sig["signal_id"])
 
-                if active is None:
-                    if len(stakes) >= self.min_wallets:
-                        await self._announce_new(key, rows, stakes, since, now, signal)
-                    elif not self.hold_singles:
-                        await self.db.set_signal_state([sid], "sent", now)
-                        await self._emit_signal(signal)
+            # Single batch DB round-trip: mark directional signals 'held' + fetch window signals & latest consensus
+            windows, active_map = await self.db.load_aggregation_windows_batch(
+                list(by_key.keys()), since, hold_signal_ids=hold_ids, now=now_utc
+            )
+
+            state_updates: Dict[str, List[int]] = {"sent": [], "merged": []}
+            claim_keys_set: set = set()
+            consensus_candidates: List[Dict] = []
+            single_emits: List[Dict] = []
+
+            for key, group_sigs in by_key.items():
+                all_rows = windows.get(key, [])
+                current_active = active_map.get(key)
+                batch_ids_all = {s["signal_id"] for s in group_sigs}
+                seen_batch_ids: set = set()
+
+                for sig in group_sigs:
+                    sid = sig["signal_id"]
+                    seen_batch_ids.add(sid)
+                    unseen_later = batch_ids_all - seen_batch_ids
+                    visible_rows = [r for r in all_rows if r["id"] not in unseen_later] if unseen_later else all_rows
+                    if not visible_rows:
+                        continue
+                    stakes = _stakes(visible_rows)
+
+                    with log_context(tx_hash=None, wallet=sig.get("wallet_addr")):
+                        if current_active is None:
+                            if len(stakes) >= self.min_wallets:
+                                score, label = compute_strength(stakes)
+                                first = as_utc(visible_rows[0]["sent_at"])
+                                group_key = f"{key[0]}:{key[1]}:{key[2]}:{first.isoformat()}"
+                                alert = self._alert(
+                                    key, visible_rows, stakes, score, label, group_key, first, now_utc,
+                                    upgraded=False, trigger=sig,
+                                )
+                                claim_keys_set.add(key)
+                                consensus_candidates.append({
+                                    "key": key,
+                                    "requires_claim": True,
+                                    "alert": alert,
+                                    "kind": "new",
+                                    "record": self._consensus_record(alert, now_utc),
+                                })
+                                current_active = {"group_key": group_key, "strength": label}
+                            elif not self.hold_singles:
+                                state_updates["sent"].append(sid)
+                                single_emits.append(sig)
+                            else:
+                                logger.info(
+                                    f"Held {sid} for {key[1]}: {len(stakes)}/{self.min_wallets} wallets in window"
+                                )
+                        else:
+                            state_updates["merged"].append(sid)
+                            score, label = compute_strength(stakes)
+                            if STRENGTH_LEVELS.index(label) <= STRENGTH_LEVELS.index(current_active["strength"]):
+                                logger.info(
+                                    f"Merged {sid} into existing {current_active['strength']} consensus (no new alert)"
+                                )
+                            else:
+                                first = as_utc(visible_rows[0]["sent_at"])
+                                alert = self._alert(
+                                    key, visible_rows, stakes, score, label, current_active["group_key"],
+                                    first, now_utc, upgraded=True, trigger=sig,
+                                )
+                                consensus_candidates.append({
+                                    "key": key,
+                                    "requires_claim": False,
+                                    "alert": alert,
+                                    "kind": "upgrade",
+                                    "record": self._consensus_record(alert, now_utc),
+                                })
+                                current_active = {"group_key": current_active["group_key"], "strength": label}
+
+            has_writes = any(state_updates.values()) or bool(claim_keys_set) or bool(consensus_candidates)
+            claimed_by_key: Dict[Tuple[str, str, str], List[int]] = {}
+            inserted_alerts: set = set()
+            if has_writes:
+                # Single batch DB round-trip: persist state updates, claims, and consensus alerts atomically
+                claimed_by_key, inserted_alerts = await self.db.apply_aggregation_decisions_batch(
+                    state_updates=state_updates,
+                    claim_keys=list(claim_keys_set),
+                    consensus_rows=consensus_candidates,
+                    since=since,
+                    now=now_utc,
+                )
+
+            for sig in single_emits:
+                await self._emit_signal(sig)
+
+            for cand in consensus_candidates:
+                alert = cand["alert"]
+                if cand["requires_claim"] and not claimed_by_key.get(cand["key"]):
+                    continue
+                if (alert.group_key, alert.strength) in inserted_alerts:
+                    if cand["kind"] == "new":
+                        logger.info(
+                            f"CONSENSUS {alert.strength}: {alert.wallet_count} wallets "
+                            f"{alert.side} {alert.token_addr} ${alert.total_usd:,.0f}"
+                        )
                     else:
-                        logger.info(f"Held {sid} for {key[1]}: {len(stakes)}/{self.min_wallets} wallets in window")
-                    return
+                        logger.info(f"CONSENSUS upgraded to {alert.strength}: {alert.wallet_count} wallets")
+                    CONSENSUS.labels(
+                        chain=alert.chain, side=alert.side, strength=alert.strength, kind=cand["kind"]
+                    ).inc()
+                    await self._emit_consensus(alert)
 
-                await self._join_active(active, key, rows, stakes, sid, now, signal)
-
-    async def _announce_new(self, key, rows, stakes, since, now, trigger) -> None:
-        claimed = await self.db.claim_signals(*key, since, now, from_state="held", to_state="consensus")
-        if not claimed:
-            return  # someone else already folded these into an alert
-        score, label = compute_strength(stakes)
-        first = as_utc(rows[0]["sent_at"])
-        group_key = f"{key[0]}:{key[1]}:{key[2]}:{first.isoformat()}"
-        alert = self._alert(key, rows, stakes, score, label, group_key, first, now, upgraded=False, trigger=trigger)
-        if await self._save(alert, now):
-            logger.info(f"CONSENSUS {label}: {alert.wallet_count} wallets {key[2]} {key[1]} ${alert.total_usd:,.0f}")
-            CONSENSUS.labels(chain=key[0], side=key[2], strength=label, kind="new").inc()
-            await self._emit_consensus(alert)
-
-    async def _join_active(self, active, key, rows, stakes, sid, now, trigger) -> None:
-        """A consensus was already announced for this token: merge quietly unless the strength rose."""
-        await self.db.set_signal_state([sid], "merged", now)
-        score, label = compute_strength(stakes)
-        if STRENGTH_LEVELS.index(label) <= STRENGTH_LEVELS.index(active["strength"]):
-            logger.info(f"Merged {sid} into existing {active['strength']} consensus (no new alert)")
-            return
-        alert = self._alert(key, rows, stakes, score, label, active["group_key"], as_utc(rows[0]["sent_at"]),
-                            now, upgraded=True, trigger=trigger)
-        if await self._save(alert, now):  # UNIQUE(group_key, strength): a strength is announced once
-            logger.info(f"CONSENSUS upgraded to {label}: {alert.wallet_count} wallets")
-            CONSENSUS.labels(chain=key[0], side=key[2], strength=label, kind="upgrade").inc()
-            await self._emit_consensus(alert)
+    @staticmethod
+    def _consensus_record(alert: ConsensusAlert, created_at: datetime) -> Dict:
+        return {
+            "group_key": alert.group_key,
+            "chain": alert.chain,
+            "token_addr": alert.token_addr,
+            "side": alert.side,
+            "strength": alert.strength,
+            "strength_score": alert.strength_score,
+            "wallet_count": alert.wallet_count,
+            "total_usd": alert.total_usd,
+            "wallets": ",".join(s.wallet_addr for s in alert.stakes),
+            "created_at": as_utc(created_at),
+        }
 
     def _alert(self, key, rows, stakes, score, label, group_key, first, now, upgraded, trigger) -> ConsensusAlert:
         return ConsensusAlert(
@@ -203,20 +282,11 @@ class AggregationEngine:
             last_seen=as_utc(rows[-1]["sent_at"]), upgraded=upgraded, event_at=trigger.get("event_at"),
             received_at=trigger.get("received_at"), signal_ids=[r["id"] for r in rows])
 
-    async def _save(self, alert: ConsensusAlert, now: datetime) -> bool:
-        return await self.db.save_consensus_alert(
-            alert.group_key, alert.chain, alert.token_addr, alert.side, alert.strength, alert.strength_score,
-            alert.wallet_count, alert.total_usd, [s.wallet_addr for s in alert.stakes], now)
-
-    async def _send_single(self, signal: Dict, now: datetime) -> None:
-        await self.db.set_signal_state([signal["signal_id"]], "sent", now)
-        await self._emit_signal(signal)
-
     # --- window closed without consensus
 
     async def flush_expired(self, now: Optional[datetime] = None) -> int:
         """Send held signals whose window ended with too few wallets. One notice per wallet and token."""
-        async with self._lock:
+        async with self._get_lock():
             now = as_utc(now) or utcnow()
             rows = await self.db.claim_expired_held(now - self.window, now)
             groups: Dict[tuple, List[Dict]] = {}

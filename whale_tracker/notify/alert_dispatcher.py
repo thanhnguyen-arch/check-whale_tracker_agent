@@ -26,7 +26,9 @@ import os
 from typing import Dict, List, Optional
 
 import httpx
-from pydantic import BaseModel, HttpUrl, ValidationError, field_validator
+from pydantic import ValidationError
+
+from whale_tracker.models import WebhookEntry
 
 logger = logging.getLogger(__name__)
 
@@ -37,38 +39,6 @@ logger = logging.getLogger(__name__)
 _ENV_KEY = "WEBHOOKS_JSON"         # tên biến môi trường chứa danh sách webhooks
 _REQUEST_TIMEOUT = 10.0            # giây — đủ dài cho Telegram API, không treo quá lâu
 _MAX_TEXT_LENGTH = 4096            # giới hạn ký tự của Telegram sendMessage
-
-
-# ---------------------------------------------------------------------------
-# Schema Pydantic — validate mỗi entry trong danh sách webhooks
-# ---------------------------------------------------------------------------
-
-class WebhookEntry(BaseModel):
-    """Một entry trong WEBHOOKS_JSON.
-
-    Attributes:
-        name: Tên định danh duy nhất, dùng để tra cứu trong ``send_alert``.
-        url:  URL đầy đủ gọi sendMessage của Telegram Bot API.
-              Bắt buộc phải bắt đầu bằng ``https://``.
-    """
-
-    name: str
-    url: HttpUrl
-
-    @field_validator("name")
-    @classmethod
-    def name_must_not_be_blank(cls, v: str) -> str:
-        if not v.strip():
-            raise ValueError("Trường 'name' không được để trống.")
-        return v.strip()
-
-    @field_validator("url", mode="before")
-    @classmethod
-    def url_must_be_https(cls, v: object) -> object:
-        s = str(v)
-        if not s.startswith("https://"):
-            raise ValueError(f"URL webhook phải dùng HTTPS, nhận được: {s!r}")
-        return v
 
 
 # ---------------------------------------------------------------------------

@@ -14,13 +14,13 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-import config
-import pricing.dexscreener as dex
-from database import Database, extract_tx_hash
-from tests.dbutil import make_db, q, q1, x
-from ingest import webhook
-from ingest.worker import WebhookWorker
-from log_utils import install_context_prefix, log_context
+from whale_tracker.core import config
+import whale_tracker.pricing.dexscreener as dex
+from whale_tracker.db import Database, extract_tx_hash
+from whale_tracker.tests.dbutil import make_db, q, q1, x
+from whale_tracker.ingest import webhook
+from whale_tracker.ingest.worker import WebhookWorker
+from whale_tracker.core.log_utils import install_context_prefix, log_context
 
 install_context_prefix()
 
@@ -148,7 +148,10 @@ def test_rpc_url_alone_satisfies_rpc_requirement(monkeypatch):
 def test_importing_main_without_config_crashes_the_process():
     env = {"PATH": os.environ["PATH"], "TELEGRAM_TOKEN": "", "TELEGRAM_BOT_TOKEN": "", "ALLOWED_CHAT_IDS": "",
            "WEBHOOKS_JSON": "{}", "ALCHEMY_API_KEY": "", "ALCHEMY_AUTH_TOKEN": "", "RPC_URL": ""}
-    r = subprocess.run([sys.executable, "-c", "import main"], cwd=ROOT, env=env, capture_output=True, text=True, timeout=60)
+    r = subprocess.run(
+        [sys.executable, "-c", "import whale_tracker.api.main"],
+        cwd=ROOT.parent, env=env, capture_output=True, text=True, timeout=60,
+    )
     assert r.returncode == 1
     assert "Refusing to start" in r.stderr and "Traceback" not in r.stderr
 
@@ -217,9 +220,9 @@ def test_worker_engine_and_dexscreener_logs_all_start_with_tx_and_wallet(tmp_pat
     for rec in caplog.records:
         if rec.getMessage() not in lifecycle:  # logged outside any event, so no tx/wallet to show
             by_logger.setdefault(rec.name, []).append(rec.getMessage())
-    for name in ("ingest.worker", "signals.engine", "pricing.dexscreener"):
+    for name in ("whale_tracker.ingest.worker", "whale_tracker.signals.engine", "whale_tracker.pricing.dexscreener"):
         assert by_logger.get(name), f"no log lines from {name}"
         for msg in by_logger[name]:
             assert msg.startswith("[") and f"tx={TX}" in msg.split("]")[0], f"{name}: {msg}"
-    for msg in by_logger["signals.engine"] + by_logger["pricing.dexscreener"]:
+    for msg in by_logger["whale_tracker.signals.engine"] + by_logger["whale_tracker.pricing.dexscreener"]:
         assert f"wallet={WALLET}" in msg.split("]")[0]
